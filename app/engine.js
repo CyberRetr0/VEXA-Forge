@@ -433,6 +433,14 @@ async function runChat(chat) {
   // messages that arrived right at the end start a new run
   if (chat.queue.length && result !== 'stopped') { chat.status = 'waiting'; waiting.push(chat.id); }
   pump();
+  if (!isBusy() && chat.model.startsWith('ollama/')) holdVram(chat.model);
+}
+// how long Ollama keeps a model in graphics memory after use (0 = free right away, -1 = never free); Ollama runs the timer
+async function holdVram(model) {
+  const m = db.settings.vramMinutes, names = model ? [model.replace(/^ollama\//, '')] : C.getOllama().models.map((x) => x.name);
+  await C.pollOllama();
+  const loaded = C.getOllama().models.map((x) => x.name);   // never load a model just to set its timer
+  for (const n of names) if (loaded.includes(n) || loaded.includes(n + ':latest')) await fetch(C.OLLAMA + '/api/generate', { method: 'POST', body: JSON.stringify({ model: n, keep_alive: m < 0 ? -1 : m * 60 }) }).catch(() => {});
 }
 
 // ---------- public API ----------
@@ -525,4 +533,4 @@ function stopAll() { let n = 0; for (const c of db.chats) if (c.status === 'runn
 function resumeInterrupted() { let n = 0; for (const c of db.chats) if (c.interrupted && c.status === 'stopped') { send(c.id, { resume: true }); n++; } return n; }
 function shutdownAll() { for (const L of live.values()) { L.stopReq = true; killTree(L.proc); } }
 
-module.exports = { undoRun, stopAll, resumeInterrupted, ensureKit, emit, sys, history, subscribe, chatMeta, newChat, send, stop, sendNow, removeQueued, deleteChat, isBusy, shutdownAll, getActive: () => active, log, KIT_FILES };
+module.exports = { holdVram, undoRun, stopAll, resumeInterrupted, ensureKit, emit, sys, history, subscribe, chatMeta, newChat, send, stop, sendNow, removeQueued, deleteChat, isBusy, shutdownAll, getActive: () => active, log, KIT_FILES };

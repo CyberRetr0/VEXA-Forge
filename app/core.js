@@ -27,7 +27,7 @@ const DEFAULT_MODEL = '';   // filled with the first installed model by loadMode
 
 // ---------- store ----------
 const db = {
-  settings: { defaultModel: DEFAULT_MODEL, maxSessions: 0, autoCommit: true, theme: 'auto', notify: true, sound: true, kiloPath: '', autoResume: true, startWithWindows: false, liveStream: false },
+  settings: { defaultModel: DEFAULT_MODEL, maxSessions: 0, autoCommit: true, theme: 'auto', notify: true, sound: true, kiloPath: '', autoResume: true, vramMinutes: 5, startWithWindows: false, liveStream: false },
   projects: [], chats: [], providers: []
 };
 try {

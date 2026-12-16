@@ -175,6 +175,25 @@ function chatToMarkdown(chat) {
   return lines.join('\n');
 }
 
+// Turns a rough request into a detailed one, using the local model. The user reads and edits it before sending.
+const IMPROVE = 'You rewrite a rough request for an AI coding agent into a clear, detailed task. Keep every point and the intent of the user. Add what a careful expert would not leave out: the goal, concrete requirements, edge cases, error handling, look and usability when there is an interface, and a checkable definition of done. Do not invent features the user would not want; put real guesses under "Assumptions". Do not carry out the task. Reply with the improved request only, in the language of the user, plain text with short headings and lists, under 450 words.';
+async function improve(b) {
+  const text = String(b.text || '').trim().slice(0, 4000);
+  if (!text) return { ok: false, error: 'Write your idea first.' };
+  if (E.isBusy()) return { ok: false, error: 'The model is busy with a chat. Try again when it is finished.' };
+  const id = [b.model, db.settings.defaultModel].find((x) => String(x || '').startsWith('ollama/'));
+  if (!id) return { ok: false, error: 'This needs a local model. Pick one in the model menu.' };
+  const model = id.slice(7), proj = getProject(b.projectId);
+  const files = proj ? (await projectFiles(proj)).slice(0, 150).join('\n') : '';
+  const user = (files ? 'Files already in the project (for context only):\n' + files + '\n\n' : '') + 'Rough request:\n' + text;
+  const r = await fetch(C.OLLAMA + '/api/chat', { method: 'POST', body: JSON.stringify({ model, stream: false, think: false, messages: [{ role: 'system', content: IMPROVE }, { role: 'user', content: user }], options: { num_predict: 1500 } }), signal: AbortSignal.timeout(240000) });
+  const j = await r.json();
+  if (j.error) return { ok: false, error: C.tooBig(j.error) || String(j.error).slice(0, 200) };
+  const out = String((j.message || {}).content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  E.holdVram(model);
+  return out ? { ok: true, text: out } : { ok: false, error: 'The model gave no answer. Try again.' };
+}
+
 // ---------- setup check ----------
 async function health(quick) {
   const out = [], add = (name, ok, detail) => out.push({ name, ok: !!ok, detail });
@@ -305,6 +324,7 @@ async function route(req, res, url) {
   if (m === 'POST' && p === '/api/chat/new') return POST((b) => { const c = E.newChat(b.projectId, b.title); return c ? { ok: true, chat: E.chatMeta(c) } : { ok: false, error: 'Project not found.' }; });
   if (m === 'POST' && p === '/api/chat/rename') return POST((b) => { const c = getChat(b.id); if (!c) return { ok: false }; c.title = String(b.title || '').trim().slice(0, 80) || c.title; save(); return { ok: true }; });
   if (m === 'POST' && p === '/api/chat/delete') return POST((b) => E.deleteChat(b.id));
+  if (m === 'POST' && p === '/api/improve') return POST(improve);
   if (m === 'POST' && p === '/api/chat/send') return POST((b) => E.send(b.chatId, b), 45e6);
   if (m === 'POST' && p === '/api/chat/handoff') return POST((b) => { const c = getChat(b.id), pr = c && getProject(c.projectId); return pr ? H.write(c, pr) : { ok: false, error: 'Chat not found.' }; });
   if (m === 'POST' && p === '/api/chat/stop') return POST((b) => E.stop(b.chatId, !!b.after));
@@ -371,6 +391,7 @@ async function route(req, res, url) {
   if (m === 'POST' && p === '/api/settings') return POST((b) => {
     const s = db.settings, i = b.settings || {};
     if (typeof i.defaultModel === 'string' && /^[\w.\-]+\/[\w.\-:\/]+$/.test(i.defaultModel)) s.defaultModel = i.defaultModel;
+    if (i.vramMinutes !== undefined) { s.vramMinutes = Math.max(-1, Math.min(1440, Math.round(Number(i.vramMinutes)) || 0)); if (!E.isBusy()) E.holdVram(); }
     if (i.maxSessions !== undefined) s.maxSessions = Math.max(0, Math.min(100000, Number(i.maxSessions) || 0));
     for (const k of ['autoCommit', 'notify', 'sound', 'autoResume', 'liveStream']) if (typeof i[k] === 'boolean') s[k] = i[k];
     if (typeof i.startWithWindows === 'boolean') { s.startWithWindows = i.startWithWindows; setStartup(i.startWithWindows); }

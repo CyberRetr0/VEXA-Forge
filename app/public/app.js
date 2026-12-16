@@ -256,8 +256,10 @@ function renderSide() {
     }
   }
   const o = st.ollama, g = $('gpu');
-  const txt = !o.up ? '⚠ Ollama is not running' : o.models.length ? '● ' + o.models.map((m) => m.name + ' (' + gb(m.size) + (m.vram < m.size * 0.97 ? ', part on CPU' : ', on GPU') + ')').join(', ') : '● Ollama ready (no model loaded)';
-  if (g.textContent !== txt) g.textContent = txt;
+  const state = !o.up ? 'off' : o.models.length ? 'on' : 'idle';
+  const name = !o.up ? 'Ollama is not running' : o.models.length ? o.models.map((m) => m.name.replace(/:latest$/, '')).join(', ') : 'Ready';
+  const sub = !o.up ? 'Start it to run models' : o.models.length ? o.models.map((m) => gb(m.size) + (m.vram < m.size * 0.97 ? ' · part on CPU' : ' · on GPU')).join(', ') : 'No model loaded';
+  if (g.dataset.sig !== state + name + sub) { g.dataset.sig = state + name + sub; g.className = 'gpu mstat ' + state; g.textContent = ''; const box = el('div'); box.appendChild(el('b', '', name)); box.appendChild(el('small', '', sub)); g.appendChild(el('i')); g.appendChild(box); g.title = name; }
 }
 
 // ---------- top bar, notice, queue chips, composer ----------
@@ -405,16 +407,29 @@ if (lsGet('nopanel') || window.innerWidth < 1200) $('app').classList.add('nopane
 $('projPill').onchange = (e) => { S.projectId = e.target.value; };
 $('btnSide').onclick = () => { $('app').classList.toggle('noside'); lsSet('noside', $('app').classList.contains('noside') ? '1' : ''); };
 if (lsGet('noside')) $('app').classList.add('noside');
-{ // resizable sidebar
-  const g = $('sideGrip'), app = $('app');
-  const setW = (w) => { w = Math.round(Math.max(190, Math.min(460, w))); app.style.setProperty('--side-w', w + 'px'); lsSet('sideW', String(w)); };
-  const width = () => $('side').getBoundingClientRect().width;
-  if (lsGet('sideW')) setW(Number(lsGet('sideW')) || 232);
-  g.onpointerdown = (e) => { e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add('drag'); g.onpointermove = (m) => setW(m.clientX); };
+$('btnImprove').onclick = async () => {
+  const b = $('btnImprove'), box = $('input'), text = box.value.trim();
+  if (!text) return toast('Write your idea first, then press this.', '');
+  b.disabled = box.readOnly = true; b.classList.add('livebtn-on'); toast('Improving your prompt… the first time also loads the model.', '');
+  let r; try { r = await api('/api/improve', { text, model: $('model').value, projectId: S.projectId }); } catch (e) { r = { ok: false, error: 'Could not reach the app.' }; }
+  b.disabled = box.readOnly = false; b.classList.remove('livebtn-on');
+  if (!r.ok) return toast(r.error, 'bad');
+  if (box.value.trim() !== text) return;   // the chat was switched meanwhile
+  box.focus(); box.select(); document.execCommand('insertText', false, r.text); autosize();   // insertText keeps Ctrl+Z working
+  toast('Improved. Check it, edit it, then send. Ctrl+Z brings yours back.', 'ok');
+};
+// resizable sidebar and side panel: drag the edge, arrow keys, double-click resets
+function grip(id, box, prop, key, def, max, fromRight) {
+  const g = $(id), app = $('app'), dir = fromRight ? -1 : 1;
+  const setW = (w) => { w = Math.round(Math.max(190, Math.min(max, w))); app.style.setProperty(prop, w + 'px'); lsSet(key, String(w)); };
+  if (lsGet(key)) setW(Number(lsGet(key)) || def);
+  g.onpointerdown = (e) => { e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add('drag'); g.onpointermove = (m) => setW(fromRight ? window.innerWidth - m.clientX : m.clientX); };
   g.onpointerup = g.onpointercancel = () => { g.onpointermove = null; g.classList.remove('drag'); };
-  g.ondblclick = () => setW(232);
-  g.onkeydown = (e) => { const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (d) { e.preventDefault(); setW(width() + d); } };
+  g.ondblclick = () => setW(def);
+  g.onkeydown = (e) => { const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (d) { e.preventDefault(); setW($(box).getBoundingClientRect().width + d * dir); } };
 }
+grip('sideGrip', 'side', '--side-w', 'sideW', 232, 460, false);
+grip('panelGrip', 'panel', '--panel-w', 'panelW', 300, 640, true);
 $('btnFreeGpu').onclick = async () => {
   if (!confirm('Free the GPU for gaming?\n\nThis stops any running job and unloads the model from GPU memory. Your work is kept: press Continue on the chat later to resume.')) return;
   const r = await api('/api/gpu/free', {}); toast(r.ok ? (r.stopped ? 'Stopped ' + r.stopped + ' run(s) and ' : '') + 'freed the GPU. Have fun.' : 'Could not free the GPU.', r.ok ? 'ok' : 'bad'); poll();
@@ -588,6 +603,7 @@ async function renderModal(first) {
     f.model = field('Default model for new chats', el('select')); for (const m of S.models) { const o = el('option', '', m.label); o.value = m.id; f.model.appendChild(o); } f.model.value = s.defaultModel;
     f.max = el('input'); f.max.type = 'number'; f.max.min = 0; f.max.value = s.maxSessions; field('Default session limit per run (0 = no limit)', f.max);
     f.theme = field('Look', el('select')); for (const [v, t] of [['auto', 'Follow Windows'], ['light', 'Light'], ['dark', 'Dark']]) { const o = el('option', '', t); o.value = v; f.theme.appendChild(o); } f.theme.value = s.theme;
+    f.vram = field('Keep the model in graphics memory after it finishes (longer = faster replies, shorter = free for games)', el('select')); for (const [v, t] of [[0, 'Free right away'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [75, '1 hour 15 minutes'], [120, '2 hours'], [-1, 'Always keep it loaded']]) { const o = el('option', '', t); o.value = v; f.vram.appendChild(o); } f.vram.value = String(s.vramMinutes ?? 5);
     const chk = (lab, val) => { const l = el('label', 'field'); const i = el('input'); i.type = 'checkbox'; i.checked = val; i.style.marginRight = '8px'; l.appendChild(i); l.appendChild(document.createTextNode(lab)); body.appendChild(l); return i; };
     f.commit = chk('Save checkpoint commits after each session (git projects, never pushed)', s.autoCommit);
     f.notify = chk('Desktop notification when a run finishes or needs me', s.notify);
@@ -595,7 +611,7 @@ async function renderModal(first) {
     f.resume = chk('After a crash or restart, continue runs that were cut off by themselves', s.autoResume);
     f.startup = chk('Start VEXA Forge in the background when Windows starts (so cut-off runs continue even before you open the window)', s.startWithWindows);
     f.kilo = el('input'); f.kilo.type = 'text'; f.kilo.value = s.kiloPath || ''; f.kilo.placeholder = 'Leave empty to find Kilo automatically'; field('Path to kilo.exe (only if it is not found)', f.kilo);
-    const sv = el('button', 'btn', 'Save'); sv.onclick = async () => { await api('/api/settings', { settings: { defaultModel: f.model.value, maxSessions: Number(f.max.value) || 0, theme: f.theme.value, autoCommit: f.commit.checked, notify: f.notify.checked, sound: f.sound.checked, autoResume: f.resume.checked, startWithWindows: f.startup.checked, kiloPath: f.kilo.value } }); toast('Settings saved.', 'ok'); await poll(); applyTheme(); S.ctlFor = ''; };
+    const sv = el('button', 'btn', 'Save'); sv.onclick = async () => { await api('/api/settings', { settings: { defaultModel: f.model.value, maxSessions: Number(f.max.value) || 0, vramMinutes: Number(f.vram.value), theme: f.theme.value, autoCommit: f.commit.checked, notify: f.notify.checked, sound: f.sound.checked, autoResume: f.resume.checked, startWithWindows: f.startup.checked, kiloPath: f.kilo.value } }); toast('Settings saved.', 'ok'); await poll(); applyTheme(); S.ctlFor = ''; };
     body.appendChild(sv);
     const hc = el('button', 'btn', 'Check my setup'), out = el('div');
     hc.style.marginLeft = '8px';
@@ -643,9 +659,10 @@ async function drawVram() {
   await loadHw(); if (!S.hw) return;
   const box = $('vram'); box.textContent = '';
   for (const g of S.hw.gpus) {
-    const pct = Math.round(g.usedMB / g.totalMB * 100), row = el('div', 'vr');
-    row.appendChild(el('span', '', g.name.replace('NVIDIA GeForce ', ''))); row.appendChild(el('small', '', (g.usedMB / 1024).toFixed(1) + ' / ' + (g.totalMB / 1024).toFixed(0) + ' GB'));
-    const bar = el('div', 'bar'), fill = el('i'); fill.style.width = pct + '%'; if (pct > 92) fill.style.background = 'var(--amber)'; bar.appendChild(fill); row.appendChild(bar); box.appendChild(row);
+    const pct = Math.round(g.usedMB / g.totalMB * 100), row = el('div', 'vr' + (pct > 92 ? ' full' : ''));
+    row.appendChild(el('span', '', g.name.replace('NVIDIA GeForce ', ''))); row.appendChild(el('em', '', pct + '%'));
+    const bar = el('div', 'bar'), fill = el('i'); fill.style.width = pct + '%'; bar.appendChild(fill); row.appendChild(bar);
+    row.appendChild(el('small', '', (g.usedMB / 1024).toFixed(1) + ' of ' + (g.totalMB / 1024).toFixed(0) + ' GB' + (g.temp ? ' · ' + Math.round(g.temp) + ' °C' : ''))); box.appendChild(row);
   }
 }
 drawVram(); setInterval(drawVram, 5000);
