@@ -133,7 +133,7 @@ async function registerModel(name, label, ctx) {
   if (prov.models[name]) return { ok: true, already: true };
   ctx = Math.max(4096, Math.min(1048576, Number(ctx) || 32768));
   prov.models[name] = { name: String(label || name).slice(0, 100), reasoning: true, tool_call: true, limit: { context: ctx, output: Math.min(16384, Math.floor(ctx / 3)) } };
-  fs.copyFileSync(C.KILO_CONFIG, C.KILO_CONFIG + '.studio-backup-' + Date.now());
+  fs.copyFileSync(C.KILO_CONFIG, C.KILO_CONFIG + '.studio-backup-latest');
   fs.writeFileSync(C.KILO_CONFIG, JSON.stringify(cfg, null, 2), 'utf8');
   return { ok: true };
 }
@@ -215,7 +215,16 @@ async function route(req, res, url) {
   if (m === 'GET' && p === '/api/hardware') return send(res, 200, await C.hardware());
   if (m === 'GET' && p === '/api/image') return send(res, 200, IMG.info());
   if (m === 'GET' && p === '/api/image/status') return send(res, 200, await IMG.status(q.get('id') || ''));
-  if (m === 'GET' && p === '/api/image/file') { const d = IMG.file(q.get('name') || ''); return d ? send(res, 200, d, q.get('name').endsWith('.mp4') ? 'video/mp4' : 'image/png') : send(res, 404, { error: 'no image' }); }
+  if (m === 'GET' && p === '/api/image/file') {
+    const d = IMG.file(q.get('name') || ''); if (!d) return send(res, 404, { error: 'no image' });
+    const type = q.get('name').endsWith('.mp4') ? 'video/mp4' : 'image/png', r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (!r || (!r[1] && !r[2])) return send(res, 200, d, type);
+    // the video player asks for byte ranges; without them it cannot seek
+    const a = r[1] ? +r[1] : Math.max(0, d.length - +r[2]), b = r[1] && r[2] ? Math.min(+r[2], d.length - 1) : d.length - 1;
+    if (a > b) { res.writeHead(416, { 'Content-Range': 'bytes */' + d.length }); return res.end(); }
+    res.writeHead(206, { 'Content-Type': type, 'Content-Range': 'bytes ' + a + '-' + b + '/' + d.length, 'Accept-Ranges': 'bytes', 'Content-Length': b - a + 1 });
+    return res.end(d.subarray(a, b + 1));
+  }
   if (m === 'POST' && p === '/api/image') return POST((b) => IMG.generate(b), 12e6);
   if (m === 'GET' && p === '/api/health') return send(res, 200, { checks: await health(q.get('quick') === '1') });
   if (m === 'GET' && p === '/api/versions') return send(res, 200, await T.versions());
