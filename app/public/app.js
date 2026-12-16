@@ -405,6 +405,16 @@ if (lsGet('nopanel') || window.innerWidth < 1200) $('app').classList.add('nopane
 $('projPill').onchange = (e) => { S.projectId = e.target.value; };
 $('btnSide').onclick = () => { $('app').classList.toggle('noside'); lsSet('noside', $('app').classList.contains('noside') ? '1' : ''); };
 if (lsGet('noside')) $('app').classList.add('noside');
+{ // resizable sidebar
+  const g = $('sideGrip'), app = $('app');
+  const setW = (w) => { w = Math.round(Math.max(190, Math.min(460, w))); app.style.setProperty('--side-w', w + 'px'); lsSet('sideW', String(w)); };
+  const width = () => $('side').getBoundingClientRect().width;
+  if (lsGet('sideW')) setW(Number(lsGet('sideW')) || 232);
+  g.onpointerdown = (e) => { e.preventDefault(); g.setPointerCapture(e.pointerId); g.classList.add('drag'); g.onpointermove = (m) => setW(m.clientX); };
+  g.onpointerup = g.onpointercancel = () => { g.onpointermove = null; g.classList.remove('drag'); };
+  g.ondblclick = () => setW(232);
+  g.onkeydown = (e) => { const d = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (d) { e.preventDefault(); setW(width() + d); } };
+}
 $('btnFreeGpu').onclick = async () => {
   if (!confirm('Free the GPU for gaming?\n\nThis stops any running job and unloads the model from GPU memory. Your work is kept: press Continue on the chat later to resume.')) return;
   const r = await api('/api/gpu/free', {}); toast(r.ok ? (r.stopped ? 'Stopped ' + r.stopped + ' run(s) and ' : '') + 'freed the GPU. Have fun.' : 'Could not free the GPU.', r.ok ? 'ok' : 'bad'); poll();
