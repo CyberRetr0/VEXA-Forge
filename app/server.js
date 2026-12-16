@@ -9,6 +9,7 @@ const { spawn, execFile } = require('child_process');
 const C = require('./core');
 const E = require('./engine');
 const IMG = require('./images');
+const T = require('./tools');
 const { db, save, uid, getProject, getChat } = C;
 
 const PORT = Number(process.env.STUDIO_PORT || 4777);
@@ -216,6 +217,9 @@ async function route(req, res, url) {
   if (m === 'GET' && p === '/api/image/file') { const d = IMG.file(q.get('name') || ''); return d ? send(res, 200, d, q.get('name').endsWith('.mp4') ? 'video/mp4' : 'image/png') : send(res, 404, { error: 'no image' }); }
   if (m === 'POST' && p === '/api/image') return POST((b) => IMG.generate(b), 12e6);
   if (m === 'GET' && p === '/api/health') return send(res, 200, { checks: await health(q.get('quick') === '1') });
+  if (m === 'GET' && p === '/api/versions') return send(res, 200, await T.versions());
+  if (m === 'POST' && p === '/api/ollama/start') return POST(() => T.startOllama());
+  if (m === 'POST' && p === '/api/update') return POST((b) => T.update(String(b.what || '')));
   if (m === 'GET' && p === '/api/catalog') return send(res, 200, { models: require('./catalog') });
   if (m === 'GET' && p === '/api/hf/search') {
     const qs = (q.get('q') || '').trim().slice(0, 80); if (!qs) return send(res, 200, { models: [] });

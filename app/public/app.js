@@ -127,6 +127,33 @@ const STARTERS = [
   ['🧪', 'Write tests', 'Cover the important functions with exact-value tests.', 'Write tests for '],
   ['🧭', 'Explain this project', 'A read-only tour of how it fits together.', 'Read the project and explain how it works, without changing any file.'],
 ];
+function startOllamaButton() {
+  const b = el('button', 'btn', 'Start Ollama');
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Starting…';
+    const r = await api('/api/ollama/start', {});
+    if (!r.ok) { toast(r.error, 'bad'); b.disabled = false; b.textContent = 'Start Ollama'; return; }
+    toast('Ollama is running.', 'ok'); await poll(); if (!S.chatId) showHello();
+  };
+  return b;
+}
+function updatesBox() {
+  const box = el('div'); box.appendChild(el('div', 'ptitle', 'Programs'));
+  const row = (label, what, text) => {
+    const r = el('div', 'row'), info = el('span', 'grow', label), b = el('button', 'btn sec', text);
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Working… this can take a few minutes';
+      const x = await api('/api/update', { what }); toast(x.ok ? x.message : x.error, x.ok ? 'ok' : 'bad'); b.disabled = false; b.textContent = text;
+    };
+    r.append(info, b); box.appendChild(r); return { info, b };
+  };
+  const o = row('Ollama: checking…', 'ollama', 'Update'), k = row('Kilo (coding agent)', 'kilo', 'Install or update');
+  o.b.disabled = true;
+  api('/api/versions').then((v) => {
+    const q = v.ollama; o.info.textContent = !q.current ? 'Ollama: not running' : 'Ollama ' + q.current + (q.update ? ' · ' + q.latest + ' is out' : q.latest ? ' · up to date' : ''); o.b.disabled = !q.update;
+  }).catch(() => { o.info.textContent = 'Ollama: could not check'; });
+  return box;
+}
 function showHello() {
   const feed = $('feed'); feed.textContent = '';
   const h = el('div', 'hello');
@@ -167,6 +194,7 @@ async function setupCard(host) {
   for (const c of bad) {
     const [text, url] = SETUP_HELP[c.name] || [c.detail];
     const row = el('div', 'setup-row'); row.appendChild(el('span', '', c.name + ': ' + text));
+    if (c.name === 'Ollama (runs the models)') row.appendChild(startOllamaButton());
     if (url) { const a = el('a', 'btn sec', 'Get it'); a.href = url; a.target = '_blank'; a.rel = 'noreferrer'; row.appendChild(a); }
     if (c.name === 'A model to run') { const b = el('button', 'btn', 'Models'); b.onclick = () => openModal('models'); row.appendChild(b); }
     card.appendChild(row);
@@ -265,6 +293,10 @@ function renderTop() {
       n.dataset.sig = sig; n.textContent = 'Waiting for the GPU: "' + (other ? other.title : 'another chat') + '" is running. This chat starts by itself when that one ends. ';
       const b = el('button', 'btn sec', 'Stop that one and run this now'); b.onclick = async () => { if (confirm('Stop "' + (other ? other.title : 'the other chat') + '"? This chat then starts.')) { await api('/api/chat/stop', { chatId: st.active }); poll(); } }; n.appendChild(b);
     }
+    n.classList.remove('hidden'); return;
+  }
+  if (st.kilo && !st.ollama.up) {
+    if (n.dataset.sig !== 'ollama') { n.dataset.sig = 'ollama'; n.textContent = 'Ollama is not running. '; n.appendChild(startOllamaButton()); }
     n.classList.remove('hidden'); return;
   }
   n.dataset.sig = ''; n.textContent = msg; n.classList.toggle('hidden', !msg);
@@ -565,6 +597,7 @@ async function renderModal(first) {
       hc.disabled = false;
     };
     body.append(hc, out);
+    body.appendChild(updatesBox());
   } else if (S.modalKind === 'models') { return renderModels(first); }
 }
 async function refreshModels() { const r = await api('/api/models?refresh=1'); S.models = r.models || []; fillModels(); S.ctlFor = ''; }

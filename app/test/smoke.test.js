@@ -46,3 +46,10 @@ test('video clips are whole seconds at 24 fps', () => {
   assert.strictEqual(videoFlow({ text: 'x', negative: '', seconds: 3 }).latent.inputs.length, 73);
   assert.strictEqual(videoFlow({ text: 'x', negative: '', seconds: 99 }).latent.inputs.length, 121);
 });
+
+test('a newer Ollama version is recognised', () => {
+  const { newer } = require('../tools');
+  assert.ok(newer('0.41.0', '0.40.21'));
+  assert.ok(newer('0.40.100', '0.40.21'));
+  assert.ok(!newer('0.40.21', '0.40.21'));
+});

@@ -1,0 +1,26 @@
+# Pushing a tag like v1.1.0 builds the Windows installer and attaches it to a release.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - run: node --test app/test/smoke.test.js
+      - run: npm ci
+        working-directory: tauri
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File prepare.ps1
+        working-directory: tauri
+      - run: npx tauri build
+        working-directory: tauri
+      - run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem tauri/src-tauri/target/release/bundle/nsis/*.exe).FullName --generate-notes --title "VEXA Forge $env:GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
