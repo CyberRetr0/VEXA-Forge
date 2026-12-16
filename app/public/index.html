@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VEXA Forge</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand"><img class="logo" src="icon.png" width="28" height="28" alt=""><span>VEXA Forge</span></div>
+    <button id="newChat" class="side-btn accent"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
+    <button id="addFolder" class="side-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Add folder</span></button>
+    <input id="search" class="search" placeholder="Search chats" autocomplete="off">
+    <div id="tree"></div>
+    <div id="sideFoot">
+      <div id="gpu" class="gpu"></div>
+      <button id="btnImages" class="side-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg><span>Images &amp; video</span></button>
+      <div id="vram" class="gpu"></div>
+      <button id="btnFreeGpu" class="side-btn" title="Stop any running job and unload the model so the GPU is free for games"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 5 5v1a3.5 3.5 0 0 1-6.3 2.1L14.6 14H9.4l-1.1 1.1A3.5 3.5 0 0 1 2 13v-1a5 5 0 0 1 5-5zM7 10v3M5.5 11.5h3M16 11h.01M18 13h.01"/></svg><span>Free GPU for gaming</span></button>
+      <div class="foot-btns"><button id="btnModels" class="ghost"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Models</span></button><button id="btnSettings" class="ghost"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg><span>Settings</span></button></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="studio" class="hidden"></div>
+    <header id="top">
+      <button id="btnSide" class="ghost" title="Hide or show the sidebar" aria-label="Sidebar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div id="titleWrap"><div id="title">New chat</div><div id="subtitle"></div></div>
+      <div id="meters">
+        <div id="ctxMeter" class="meter" title="How full the model's memory window is"><div id="ctxBar"></div><span id="ctxText"></span></div>
+        <span id="genText" class="dim"></span>
+        <span id="sessText" class="pill"></span>
+      </div>
+      <div id="topBtns">
+        <button id="btnLive" class="ghost" title="Show the AI's thinking and answers word by word, live, as it writes them">Live typing</button>
+        <button id="btnStopAfter" class="ghost hidden" title="Finish the current session, then stop">Stop after session</button>
+        <button id="btnStop" class="danger hidden">■ Stop</button>
+        <button id="btnPanel" class="ghost" title="Show or hide the side panel" aria-label="Side panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+      </div>
+    </header>
+    <div id="notice" class="notice hidden"></div>
+    <div id="center">
+      <div id="feedWrap"><div id="feed"></div><button id="jump" class="hidden">↓ Latest</button></div>
+      <div id="composerWrap">
+        <div id="queueChips"></div>
+        <div id="attachChips"></div>
+        <div id="composer">
+          <div id="mention" class="hidden"></div>
+          <textarea id="input" rows="1" placeholder="What should the AI do?  (@ mentions a file)" autocomplete="off"></textarea>
+          <div class="crow">
+            <button id="btnAttach" class="ghost" title="Attach a picture (you can also paste or drop one)" aria-label="Attach a picture"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg></button>
+            <select id="model" title="Model"><option value="">Loading models…</option></select>
+            <select id="projPill" title="Project folder for this chat"></select>
+            <details class="opts"><summary title="How it works through the task">Options</summary><div class="optbox">
+              <label>How to work <select id="mode"><option value="auto">Keep going until done</option><option value="queue">Work through my task list (QUEUE.md)</option></select></label>
+              <label>Stop after this many sessions (0 = no limit) <input id="limit" type="number" min="0" value="0"></label>
+            </div></details>
+            <span class="grow"></span>
+            <button id="btnSend" class="send" title="Send (Enter)" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+          </div>
+        </div>
+        <div id="hint" class="hint"></div>
+      </div>
+    </div>
+  </main>
+
+  <aside id="panel">
+    <div id="tabs">
+      <button data-tab="progress" class="on">Progress</button><button data-tab="queue">Queue</button><button data-tab="changes">Changes</button><button data-tab="files">Files</button><button data-tab="project">Project</button>
+    </div>
+    <div id="panelBody"></div>
+  </aside>
+</div>
+
+<div id="modalBg" class="hidden"><div id="modal"><div id="modalHead"><b id="modalTitle"></b><button id="modalClose" class="ghost">✕</button></div><div id="modalBody"></div></div></div>
+<div id="paletteBg" class="hidden"><div id="palette"><input id="palInput" placeholder="Type a command or a chat name…  (Esc to close)" autocomplete="off"><div id="palList"></div></div></div>
+<div id="toasts"></div>
+<script src="app.js"></script>
+<script src="studio.js"></script>
+</body>
+</html>

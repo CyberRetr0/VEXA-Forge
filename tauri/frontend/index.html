@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>VEXA Forge</title>
+<style>
+  html,body{margin:0;height:100%;background:#1f1e1d;color:#f0eee6;font:15px "Segoe UI",system-ui,sans-serif;display:flex;align-items:center;justify-content:center}
+  .box{text-align:center} .logo{display:inline-block} @keyframes s{to{transform:rotate(360deg)}}
+  p{color:#9a978b} #err{color:#e07a6e;display:none;max-width:460px}
+</style></head>
+<body><div class="box"><img class="logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcng9IjExNiIgZmlsbD0iIzBmMTYxMyIvPjxyZWN0IHg9IjYiIHk9IjYiIHdpZHRoPSI1MDAiIGhlaWdodD0iNTAwIiByeD0iMTEwIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS1vcGFjaXR5PSIuMDgiIHN0cm9rZS13aWR0aD0iMTIiLz48ZyBzdHJva2U9IiMyQkE2NzMiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBvbHlsaW5lIHBvaW50cz0iMTIwLDE0MCAyNTYsMzgyIDM5MiwxNDAiIHN0cm9rZS13aWR0aD0iMjIiLz48cG9seWxpbmUgcG9pbnRzPSIxMjAsMTQwIDI1NiwyMjAgMzkyLDE0MCIgc3Ryb2tlLXdpZHRoPSI5IiBvcGFjaXR5PSIuNTUiLz48bGluZSB4MT0iMjU2IiB5MT0iMjIwIiB4Mj0iMjU2IiB5Mj0iMzgyIiBzdHJva2Utd2lkdGg9IjkiIG9wYWNpdHk9Ii41NSIvPjwvZz48ZyBmaWxsPSIjMGYxNjEzIiBzdHJva2U9IiMyQkE2NzMiIHN0cm9rZS13aWR0aD0iMTQiPjxjaXJjbGUgY3g9IjEyMCIgY3k9IjE0MCIgcj0iMzIiLz48Y2lyY2xlIGN4PSIzOTIiIGN5PSIxNDAiIHI9IjMyIi8+PGNpcmNsZSBjeD0iMjU2IiBjeT0iMzgyIiByPSIzMiIvPjwvZz48Y2lyY2xlIGN4PSIyNTYiIGN5PSIyMjAiIHI9IjI2IiBmaWxsPSIjRThBODc4Ii8+PC9zdmc+Cg==" width="72" height="72" alt=""><h2 style="font-family:Georgia,serif;font-weight:500">VEXA Forge</h2><p id="msg">Starting…</p><p id="err"></p></div>
+<script>
+  // The program runs a small local server; wait for it, then open it in this window.
+  const t0 = Date.now();
+  async function tick() {
+    try { await fetch('http://127.0.0.1:4777/api/ping', { mode: 'no-cors', cache: 'no-store' }); location.replace('http://127.0.0.1:4777/'); return; } catch (e) { /* not up yet */ }
+    if (Date.now() - t0 > 30000) { document.getElementById('msg').style.display = 'none'; const e = document.getElementById('err'); e.style.display = 'block'; e.textContent = 'The Studio server did not start. Another program may be using port 4777. Close it and reopen this app.'; return; }
+    setTimeout(tick, 400);
+  }
+  tick();
+</script></body></html>

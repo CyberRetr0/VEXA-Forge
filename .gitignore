@@ -1,0 +1,8 @@
+data/
+node_modules/
+tauri/src-tauri/target/
+tauri/src-tauri/resources/
+tauri/src-tauri/gen/
+*.log
+.vexa-attachments/
+.env
