@@ -190,7 +190,7 @@ async function health(quick) {
     if (j.error) throw new Error(j.error);
     await C.pollOllama(); const lm = C.getOllama().models.find((x) => x.name === model || x.name === model + ':latest');
     add('Default model answers', true, model + ': ' + Math.round(j.eval_count / (j.eval_duration / 1e9)) + ' tokens/sec' + (lm && lm.size ? ', ' + Math.round(lm.vram * 100 / lm.size) + '% on GPU' : ''));
-  } catch (e) { add('Default model answers', false, model + ': ' + String(e.message).slice(0, 160)); }
+  } catch (e) { add('Default model answers', false, model + ': ' + (C.tooBig(e.message) || String(e.message).slice(0, 160))); }
   return out;
 }
 
@@ -361,7 +361,7 @@ async function route(req, res, url) {
     const name = String(b.name || ''); if (!/^[\w.\-:\/]+$/.test(name)) return { ok: false, error: 'Invalid model name.' };
     if (E.isBusy()) return { ok: false, error: 'A chat is running. The speed test would disturb it; try again when it is idle.' };
     const r = await fetch(C.OLLAMA + '/api/generate', { method: 'POST', body: JSON.stringify({ model: name, prompt: 'Count from 1 to 60, separated by commas.', stream: false, options: { num_predict: 120, temperature: 0 } }), headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(300000) });
-    const j = await r.json(); if (j.error) return { ok: false, error: String(j.error).slice(0, 200) };
+    const j = await r.json(); if (j.error) return { ok: false, error: C.tooBig(j.error) || String(j.error).slice(0, 200) };
     await C.pollOllama();
     const lm = C.getOllama().models.find((x) => x.name === name || x.name === name + ':latest');
     return { ok: true, tps: j.eval_count && j.eval_duration ? j.eval_count / (j.eval_duration / 1e9) : 0, gpuPct: lm && lm.size ? Math.round(lm.vram * 100 / lm.size) : null, loadSec: (j.load_duration || 0) / 1e9 };

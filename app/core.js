@@ -50,6 +50,9 @@ const getChat = (id) => db.chats.find((c) => c.id === id);
 
 // ---------- helpers ----------
 const ANSI = /\u001b\[[0-9;?]*[ -\/]*[@-~]/g;
+// Ollama's crash text when a model does not fit on the graphics cards, turned into words a person can act on
+const TOO_BIG = /shared object initialization failed|llama-server process has terminated|out of memory|cudaMalloc failed|requires more (system )?memory|unable to allocate/i;
+const tooBig = (txt) => TOO_BIG.test(String(txt || '')) ? 'This model is too big for your graphics cards with this memory window, so it crashed while loading. Fix: pick a smaller model, or in Models set this one up again with a smaller memory window (for example 64k instead of 96k). Also close games and other GPU-heavy apps.' : '';
 function trim(s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) + '\n... (' + (s.length - n) + ' more characters)' : s; }
 function readText(p, max) { try { const b = fs.readFileSync(p); return b.slice(0, max || 2000000).toString('utf8'); } catch (e) { return null; } }
 
@@ -183,5 +186,5 @@ async function loadModels(force) {
 // API keys are handed to Kilo through environment variables, never written into kilo.jsonc
 const keyEnvName = (id) => 'STUDIO_KEY_' + String(id).toUpperCase().replace(/[^A-Z0-9]/g, '_');
 function providerEnv() { const e = {}; for (const p of db.providers) if (p.apiKey) e[keyEnvName(p.id)] = p.apiKey; return e; }
-module.exports = { keyEnvName, providerEnv, APP, DATA, DB_FILE, KILO_CONFIG, DEFAULT_MODEL, OLLAMA, db, save, flush, uid, getProject, getChat, ANSI, trim, readText, readEnv, updateEnv, git, isGit, findKilo,
+module.exports = { tooBig, keyEnvName, providerEnv, APP, DATA, DB_FILE, KILO_CONFIG, DEFAULT_MODEL, OLLAMA, db, save, flush, uid, getProject, getChat, ANSI, trim, readText, readEnv, updateEnv, git, isGit, findKilo,
   hardware, getFacts, getOllama, pollOllama, loadModels, readKiloConfig, stripJsonc, get modelCache() { return modelCache; } };

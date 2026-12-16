@@ -53,3 +53,10 @@ test('a newer Ollama version is recognised', () => {
   assert.ok(newer('0.40.100', '0.40.21'));
   assert.ok(!newer('0.40.21', '0.40.21'));
 });
+
+test('a model too big for the GPUs gets a plain explanation', () => {
+  const { tooBig } = require('../core');
+  assert.match(tooBig('llama-server process has terminated: exit status 0xc0000409 ... CUDA error: shared object initialization failed'), /too big/);
+  assert.match(tooBig('CUDA error: out of memory'), /too big/);
+  assert.strictEqual(tooBig('connection refused'), '');
+});

@@ -239,11 +239,13 @@ function runKiloOn(chat, proj, prompt, model, env, L, n, port) {
         case 'step_finish': {
           const tk = p.tokens || {};
           if (tk.total) L.ctx = tk.total;
+          const lm = !L.warnedBig && C.getOllama().models.find((x) => 'ollama/' + x.name.replace(/:latest$/, '') === model.replace(/:latest$/, ''));
+          if (lm && lm.size && lm.vram < lm.size * 0.95) { L.warnedBig = true; sys(chat, 'This model is too big for your graphics cards: only ' + Math.round(lm.vram * 100 / lm.size) + '% is on the GPU, the rest runs on the slow CPU. For full speed, pick a smaller model or set this one up with a smaller memory window.', 'warn'); }
           if (p.metrics && p.metrics.generation) L.gen = p.metrics.generation;
           emit(chat, { t: 'step', ctx: tk.total || 0, out: tk.output || 0, gen: L.gen, ms: (p.time && p.time.elapsed) || 0 });
           break;
         }
-        default: if (/err/i.test(o.type || '')) { const txt = trim(JSON.stringify(o.error || o.part || o), 600); if (RX_FULL.test(txt)) flags.full = true; if (RX_LIMIT.test(txt)) flags.limit = true; emit(chat, { t: 'error', text: txt }); }
+        default: if (/err/i.test(o.type || '')) { const txt = trim(JSON.stringify(o.error || o.part || o), 600); if (RX_FULL.test(txt)) flags.full = true; if (C.tooBig(txt)) flags.tooBig = true; if (RX_LIMIT.test(txt)) flags.limit = true; emit(chat, { t: 'error', text: txt }); }
       }
     };
     const splitter = () => { let buf = ''; return (chunk) => {
@@ -255,6 +257,7 @@ function runKiloOn(chat, proj, prompt, model, env, L, n, port) {
         if (JUNK.test(line)) continue;
         if (RX_FULL.test(line)) flags.full = true;
         if (RX_LIMIT.test(line)) flags.limit = true;
+        if (C.tooBig(line)) flags.tooBig = true;
         const dm = line.match(/permission requested: (\w+) \(([^)]+)\); auto-rejecting/);
         if (dm) L.denied.add(dm[1] + ' ' + dm[2]);
         emit(chat, { t: 'script', text: trim(line, 400) });
@@ -313,6 +316,7 @@ async function runAuto(chat, proj, L) {
     const k = await runKilo(chat, proj, prompt, chat.model, env, L, n);
     if (k.fatal) return 'error';
     if (L.stopReq) return 'stopped';
+    if (k.tooBig) { emit(chat, { t: 'error', text: C.tooBig('out of memory') }); return 'blocked'; }
     if (k.code !== 0 && Date.now() - L.sessionStart < 20000 && !L.skip) { quick++; const wait = Math.min(300, 20 * quick); sys(chat, 'The model or provider failed straight away (rate limit or error). Waiting ' + wait + ' seconds before the next try.', 'warn'); for (let i = 0; i < wait && !L.stopReq && !L.skip; i++) await new Promise((r) => setTimeout(r, 1000)); } else quick = 0;
     if (L.skip) { L.skip = false; sys(chat, 'Session cut short to deliver your message.'); continue; }
     if (k.limit) sys(chat, 'The model hit its output limit while thinking. Starting a fresh session from PROGRESS.md.', 'warn');
@@ -365,6 +369,7 @@ async function runQueue(chat, proj, L) {
     const k = await runKilo(chat, proj, QUEUE_PROMPT, chat.model, env, L, n);
     if (k.fatal) return 'error';
     if (L.stopReq) return 'stopped';
+    if (k.tooBig) { emit(chat, { t: 'error', text: C.tooBig('out of memory') }); return 'blocked'; }
     let ok = true; const why = [];
     const m = item.match(/\|\|\s*(.+?)\s*::\s*(.+)$/);
     if (m) {
