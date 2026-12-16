@@ -75,8 +75,8 @@ function handleLive(ev) {
   const tx = n.querySelector('.livetext'); tx.scrollTop = tx.scrollHeight;
   if (S.stick) feed.scrollTop = feed.scrollHeight;
 }
-function paintLiveBtn() { const b = $('btnLive'); b.classList.toggle('livebtn-on', S.liveOn); b.textContent = S.liveOn ? '● Word by word: on' : 'Word by word'; }
-$('btnLive').onclick = async () => { const on = !S.liveOn; S.liveOn = on; if (!on) clearLive(); paintLiveBtn(); await api('/api/settings', { settings: { liveStream: on } }); toast(on ? 'Word by word is on. It starts with the next session (a few seconds of extra start-up each time).' : 'Word by word is off. You see each finished block.', ''); };
+function paintLiveBtn() { const b = $('btnLive'); b.classList.toggle('livebtn-on', S.liveOn); b.textContent = S.liveOn ? '● Live typing: on' : 'Live typing'; }
+$('btnLive').onclick = async () => { const on = !S.liveOn; S.liveOn = on; if (!on) clearLive(); paintLiveBtn(); await api('/api/settings', { settings: { liveStream: on } }); toast(on ? 'Live typing is on. It starts with the next session (a few seconds of extra start-up each time).' : 'Live typing is off. You see each finished block.', ''); };
 paintLiveBtn();
 
 function addEvent(ev) {
@@ -157,7 +157,7 @@ function updatesBox() {
 function showHello() {
   const feed = $('feed'); feed.textContent = '';
   const h = el('div', 'hello');
-  const logo = el('img', 'hero-logo'); logo.src = 'icon.png'; logo.alt = ''; h.appendChild(logo);
+  const logo = el('img', 'hero-logo'); logo.src = 'icon.svg'; logo.alt = ''; h.appendChild(logo);
   h.appendChild(el('h1', '', 'What should we build?'));
   h.appendChild(el('p', '', 'Your own AI coder, running on your PC. Nothing leaves your machine with local models.'));
   const hasProj = !!(S.st && S.st.projects.length);

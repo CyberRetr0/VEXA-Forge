@@ -1,4 +1,6 @@
-﻿<p align="center"><img src="logos/vexa-forge-logo.png" alt="VEXA Forge" width="360"></p>
+﻿<p align="center"><img src="app/public/icon.svg" alt="" width="120"></p>
+
+<h1 align="center">VEXA Forge</h1>
 
 <p align="center"><b>Your own AI coder, picture maker and video maker, running on your PC.</b></p>
 
