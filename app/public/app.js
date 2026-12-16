@@ -75,7 +75,7 @@ function handleLive(ev) {
   const tx = n.querySelector('.livetext'); tx.scrollTop = tx.scrollHeight;
   if (S.stick) feed.scrollTop = feed.scrollHeight;
 }
-function paintLiveBtn() { const b = $('btnLive'); b.classList.toggle('livebtn-on', S.liveOn); b.textContent = S.liveOn ? '● Live typing: on' : 'Live typing'; }
+function paintLiveBtn() { const b = $('btnLive'); b.classList.toggle('livebtn-on', S.liveOn); b.dataset.tip = S.liveOn ? 'Live typing: on' : 'Live typing: off'; b.setAttribute('aria-pressed', S.liveOn); }
 $('btnLive').onclick = async () => { const on = !S.liveOn; S.liveOn = on; if (!on) clearLive(); paintLiveBtn(); await api('/api/settings', { settings: { liveStream: on } }); toast(on ? 'Live typing is on. It starts with the next session (a few seconds of extra start-up each time).' : 'Live typing is off. You see each finished block.', ''); };
 paintLiveBtn();
 
@@ -273,6 +273,7 @@ function renderTop() {
   const L = c && c.live, run = c && (c.status === 'running' || c.status === 'waiting');
   const ctx = L ? L.ctx : 0, lim = (L && L.ctxLimit) || (mi && mi.ctx) || 49152, pct = Math.min(100, Math.round(ctx / lim * 100));
   $('ctxBar').style.width = pct + '%'; $('ctxBar').style.background = pct > 85 ? 'var(--red)' : pct > 65 ? 'var(--amber)' : 'var(--green)';
+  $('ctxMeter').classList.toggle('hidden', !L);
   $('ctxText').textContent = L ? 'Memory ' + ctx.toLocaleString() + ' / ' + lim.toLocaleString() : 'Memory';
   $('genText').textContent = L && L.gen ? L.gen.toFixed(1) + ' tok/s' : '';
   const [lab, cls] = c ? statusPill(c) : ['', '']; const sp = $('sessText');
@@ -344,7 +345,7 @@ function syncControls() {
   const hint = $('hint');
   const mm = modelInfo($('model').value), ft = !run && mm && mm.installed && S.hw ? modelFit(mm) : null;
   hint.style.color = ft && ft.lvl !== 'ok' ? (ft.lvl === 'bad' ? 'var(--red)' : 'var(--amber)') : '';
-  hint.textContent = c && c.status === 'waiting' && c.waitingBehind ? 'Another chat is using the GPU. Your message is queued and this chat starts automatically when it is free.' : ft && ft.lvl !== 'ok' ? (ft.lvl === 'bad' ? '⛔ ' : '⚠ ') + ft.text : run ? 'Messages you send now are queued and delivered when the next session starts. Use ⚡ Now to cut in immediately.' : c && c.status === 'blocked' ? 'It is waiting for you. Send a hint or press Continue.' : 'Runs sessions by itself until everything is done, it gets stuck, or it needs you.';
+  hint.textContent = c && c.status === 'waiting' && c.waitingBehind ? 'Another chat is using the GPU. Your message is queued and this chat starts automatically when it is free.' : ft && ft.lvl !== 'ok' ? (ft.lvl === 'bad' ? '⛔ ' : '⚠ ') + ft.text : run ? 'Messages you send now are queued and delivered when the next session starts. Use ⚡ Now to cut in immediately.' : c && c.status === 'blocked' ? 'It is waiting for you. Send a hint or press Continue.' : '';
   let cont = $('btnContinue');
   const showCont = c && ['stopped', 'blocked', 'error'].includes(c.status);
   if (cont) cont.classList.toggle('hidden', !showCont);
@@ -399,8 +400,8 @@ $('btnStopAfter').onclick = async () => { const c = curChat(); if (c) { await ap
 $('newChat').onclick = () => newChat();
 $('addFolder').onclick = addFolder;
 $('search').oninput = () => { S.sig.side = ''; if (S.st) renderSide(); };
-$('btnPanel').onclick = () => { $('app').classList.toggle('nopanel'); lsSet('nopanel', $('app').classList.contains('nopanel') ? '1' : ''); };
-if (lsGet('nopanel')) $('app').classList.add('nopanel');
+$('btnPanel').onclick = () => { $('app').classList.toggle('nopanel'); lsSet('nopanel', $('app').classList.contains('nopanel') ? '1' : ''); renderPanel(true); };
+if (lsGet('nopanel') || window.innerWidth < 1200) $('app').classList.add('nopanel');
 $('projPill').onchange = (e) => { S.projectId = e.target.value; };
 $('btnSide').onclick = () => { $('app').classList.toggle('noside'); lsSet('noside', $('app').classList.contains('noside') ? '1' : ''); };
 if (lsGet('noside')) $('app').classList.add('noside');
