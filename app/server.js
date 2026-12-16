@@ -10,6 +10,7 @@ const C = require('./core');
 const E = require('./engine');
 const IMG = require('./images');
 const T = require('./tools');
+const H = require('./handoff');
 const { db, save, uid, getProject, getChat } = C;
 
 const PORT = Number(process.env.STUDIO_PORT || 4777);
@@ -296,6 +297,7 @@ async function route(req, res, url) {
   if (m === 'POST' && p === '/api/chat/rename') return POST((b) => { const c = getChat(b.id); if (!c) return { ok: false }; c.title = String(b.title || '').trim().slice(0, 80) || c.title; save(); return { ok: true }; });
   if (m === 'POST' && p === '/api/chat/delete') return POST((b) => E.deleteChat(b.id));
   if (m === 'POST' && p === '/api/chat/send') return POST((b) => E.send(b.chatId, b), 45e6);
+  if (m === 'POST' && p === '/api/chat/handoff') return POST((b) => { const c = getChat(b.id), pr = c && getProject(c.projectId); return pr ? H.write(c, pr) : { ok: false, error: 'Chat not found.' }; });
   if (m === 'POST' && p === '/api/chat/stop') return POST((b) => E.stop(b.chatId, !!b.after));
   // ---- API providers: any OpenAI-compatible endpoint (cloud services, FreeLLMAPI, other gateways, LM Studio, vLLM...) ----
   if (m === 'GET' && p === '/api/providers') return send(res, 200, { providers: db.providers.map((x) => ({ id: x.id, name: x.name, baseURL: x.baseURL, hasKey: !!x.apiKey, models: Object.keys((((C.readKiloConfig() || {}).provider || {})[x.id] || {}).models || {}).length })) });

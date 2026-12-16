@@ -138,3 +138,15 @@ async function addAttachment(file) {
 $('btnAttach').onclick = () => pickImage(addAttachment);
 $('input').addEventListener('paste', (e) => { for (const it of e.clipboardData.items) if (it.type.startsWith('image/')) { e.preventDefault(); addAttachment(it.getAsFile()); } });
 dropTarget($('composer'), addAttachment);
+
+// ---------- copy the chat / hand the work over ----------
+async function toClipboard(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done, 'ok'); } catch (e) { toast('Could not copy. Click inside the app and try again.', 'bad'); }
+}
+$('btnCopy').onclick = async () => { if (S.chatId) toClipboard(await api('/api/chat/export?chat=' + S.chatId), 'Chat copied.'); };
+$('btnHandoff').onclick = async () => {
+  if (!S.chatId) return;
+  const r = await api('/api/chat/handoff', { id: S.chatId });
+  if (!r.ok) return toast(r.error || 'Could not make the handoff.', 'bad');
+  toClipboard(r.text, 'Saved ' + r.name + ' in the project folder, and copied it.');
+};

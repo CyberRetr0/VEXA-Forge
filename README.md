@@ -1,4 +1,4 @@
-<p align="center"><img src="logos/vexa-forge-logo.png" alt="VEXA Forge" width="360"></p>
+﻿<p align="center"><img src="logos/vexa-forge-logo.png" alt="VEXA Forge" width="360"></p>
 
 <p align="center"><b>Your own AI coder, picture maker and video maker, running on your PC.</b></p>
 
@@ -13,6 +13,7 @@ Point it at a project folder, say what you want in normal words, and walk away. 
 - **Studio.** Make pictures, change your own pictures, and make short videos.
 - **Live GPU dashboard.** Memory, load, temperature and power for every card.
 - **Models.** Download from Ollama or Hugging Face, with a check of what fits your GPU.
+- **Hand the work over.** One button packs what was asked, what is done and what comes next into `HANDOFF.md`; another copies the whole chat.
 - **Stays out of the way.** Queue messages while it works, get notified when it finishes, free the GPU for gaming with one click.
 
 ![Studio](docs/studio.jpg)

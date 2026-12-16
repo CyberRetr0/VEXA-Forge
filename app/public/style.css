@@ -322,3 +322,4 @@ a.btn { text-decoration: none; display: inline-block; }
 .steps { margin-bottom: 12px; } .steps li { padding: 9px 12px; }
 #dash { margin-bottom: 12px; } .gpucard { padding: 10px 14px; } .gauge { width: 66px; height: 66px; } .gauge b { font-size: 16px; } .gi em { margin-top: 3px; }
 .starter { padding: 11px 14px; } .keys { margin-top: 12px; }
+#app.home #btnCopy, #app.home #btnHandoff { display: none; }
