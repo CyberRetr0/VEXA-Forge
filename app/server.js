@@ -399,6 +399,15 @@ async function route(req, res, url) {
     if (typeof i.kiloPath === 'string') s.kiloPath = i.kiloPath.trim().slice(0, 400);
     save(); return { ok: true };
   });
+  // loads a model into graphics memory now, so the first answer is not slow; it stays for the "keep in memory" time from Settings
+  if (m === 'POST' && p === '/api/ollama/load') return POST(async (b) => {
+    const name = String(b.name || '').replace(/^ollama\//, ''); if (!/^[\w.\-:\/]+$/.test(name)) return { ok: false, error: 'Invalid model name.' };
+    if (E.isBusy()) return { ok: false, error: 'A chat is running. Load a model when it is finished.' };
+    const mins = db.settings.vramMinutes;
+    const r = await fetch(C.OLLAMA + '/api/generate', { method: 'POST', body: JSON.stringify({ model: name, keep_alive: mins < 0 ? -1 : Math.max(mins, 1) * 60 }), signal: AbortSignal.timeout(300000) });
+    const j = await r.json(); if (j.error) return { ok: false, error: C.tooBig(j.error) || String(j.error).slice(0, 200) };
+    await C.pollOllama(); return { ok: true };
+  });
   if (m === 'POST' && p === '/api/ollama/unload') return POST(async (b) => {
     if (!/^[\w.\-:\/]+$/.test(b.name || '')) return { ok: false };
     await fetch(C.OLLAMA + '/api/generate', { method: 'POST', body: JSON.stringify({ model: b.name, keep_alive: 0 }), headers: { 'Content-Type': 'application/json' } });

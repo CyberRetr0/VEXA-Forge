@@ -103,8 +103,8 @@ function drawStudio() {
   root.appendChild(card);
   const grid = el('div', 'gallery'); i.files.forEach((f) => media(f, false, grid)); root.appendChild(grid);
   go.onclick = async () => {
-    studio.busy = go.disabled = true; card.classList.add('working'); const t0 = Date.now();
-    const timer = setInterval(() => { note.textContent = 'Working… ' + Math.round((Date.now() - t0) / 1000) + ' s. The first one also loads the model.'; }, 1000);
+    studio.busy = go.disabled = true; card.classList.add('working'); const t0 = Date.now(); const label = go.textContent, shown = (s) => { go.textContent = 'Working… ' + s + ' s'; }; let made = false; go.classList.add('prog'); shown(0);
+    const timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); note.textContent = 'Working… ' + s + ' s. The first one also loads the model.'; shown(s); }, 1000);
     try {
       const r = await api('/api/image', { kind: tab, prompt: prompt.value, size: size.value, model: model && model.value, strength: strength && strength.value, seconds: seconds && seconds.value, image: tab === 'image' ? undefined : studio.start });
       if (!r.ok) throw new Error(r.error);
@@ -112,9 +112,10 @@ function drawStudio() {
       while (!st.done && Date.now() - t0 < 1800000) { await new Promise((s) => setTimeout(s, 2000)); st = await api('/api/image/status?id=' + r.id); }
       if (!st.files) throw new Error(st.error || 'Timed out.');
       st.files.forEach((f) => { i.files.unshift(f); media(f, true, grid); });
-      clearInterval(timer); note.textContent = 'Done in ' + Math.round((Date.now() - t0) / 1000) + ' s.';
+      made = true; clearInterval(timer); note.textContent = 'Done in ' + Math.round((Date.now() - t0) / 1000) + ' s.';
     } catch (e) { clearInterval(timer); note.textContent = e.message; toast(e.message, 'bad'); }
-    studio.busy = go.disabled = false; card.classList.remove('working');
+    studio.busy = go.disabled = false; card.classList.remove('working'); go.classList.remove('prog');
+    if (made) { go.textContent = 'Done'; if (window.pulse) window.pulse(go); setTimeout(() => { go.textContent = label; }, 1100); } else go.textContent = label;
   };
 }
 $('btnImages').onclick = openStudio;

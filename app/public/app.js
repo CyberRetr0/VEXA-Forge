@@ -15,6 +15,27 @@ const modelInfo = (id) => S.models.find((m) => m.id === id);
 const gb = (n) => (n / 1e9).toFixed(1) + ' GB';
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm'; };
 
+// A styled question box in place of the plain browser pop-up. The first paragraph is the title, the rest explains.
+// A last paragraph like "Start anyway?" becomes the OK button. Escape or a click outside cancels; the safe button has focus when danger is true.
+function ask(message, ok, danger) {
+  return new Promise((resolve) => {
+    const parts = String(message).split('\n\n'), title = parts.shift();
+    if (!ok && parts.length && /^[A-Z][\w ]{1,24}\?$/.test(parts[parts.length - 1])) ok = parts.pop().replace('?', '');
+    const bg = el('div', 'askbg'), box = el('div', 'ask'), keep = document.activeElement;
+    box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true');
+    box.appendChild(el('h3', '', title)); if (parts.length) box.appendChild(el('p', '', parts.join('\n\n')));
+    const row = el('div', 'askrow'), no = el('button', 'btn sec', 'Cancel'), yes = el('button', 'btn' + (danger ? ' danger2' : ''), ok || 'OK');
+    row.append(no, yes); box.appendChild(row); bg.appendChild(box); document.body.appendChild(bg);
+    const done = (v) => { document.removeEventListener('keydown', key, true); bg.remove(); if (keep && keep.focus) keep.focus(); resolve(v); };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
+    };
+    document.addEventListener('keydown', key, true);
+    yes.onclick = () => done(true); no.onclick = () => done(false); bg.onclick = (e) => { if (e.target === bg) done(false); };
+    (danger ? no : yes).focus();
+  });
+}
 function toast(text, kind) { const t = el('div', 'toast ' + (kind || ''), text); $('toasts').appendChild(t); setTimeout(() => t.remove(), kind === 'bad' ? 9000 : 5000); }
 function beep() { try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.frequency.value = 660; g.gain.value = 0.06; o.connect(g); g.connect(c.destination); o.start(); setTimeout(() => { o.frequency.value = 880; }, 140); setTimeout(() => { o.stop(); c.close(); }, 320); } catch (e) { /* no audio */ } }
 function menu(x, y, items) {
@@ -112,7 +133,7 @@ function addEvent(ev) {
       n.appendChild(el('div', 'dim', ev.sessions + ' session' + (ev.sessions === 1 ? '' : 's') + ' · ' + ev.stat));
       const r = el('div', 'row');
       const chg = el('button', 'btn sec', 'View changes'); chg.onclick = () => { if ($('app').classList.contains('nopanel')) $('btnPanel').click(); document.querySelector('#tabs button[data-tab=changes]').click(); }; r.appendChild(chg);
-      if (ev.canUndo) { const u = el('button', 'btn sec', '↶ Undo this run'); u.onclick = async () => { if (!confirm('Put the project back exactly as it was before this run?\n\nEverything the AI changed, including its checkpoint commits, is removed from the work branch.')) return; const x = await api('/api/chat/undo', { chatId: S.chatId }); toast(x.ok ? 'Undone. The project is back to how it was.' : x.error, x.ok ? 'ok' : 'bad'); u.disabled = x.ok; }; r.appendChild(u); }
+      if (ev.canUndo) { const u = el('button', 'btn sec', '↶ Undo this run'); u.onclick = async () => { if (!(await ask('Put the project back as it was before this run?\n\nEverything the AI changed, including its checkpoint commits, is removed from the work branch.', 'Undo the run', true))) return; const x = await api('/api/chat/undo', { chatId: S.chatId }); toast(x.ok ? 'Undone. The project is back to how it was.' : x.error, x.ok ? 'ok' : 'bad'); u.disabled = x.ok; }; r.appendChild(u); }
       n.appendChild(r); break;
     }
     default: return;
@@ -238,7 +259,7 @@ function renderSide() {
       const add = el('button', 'mini', '＋'); add.title = 'New chat in this folder'; add.onclick = (e) => { e.stopPropagation(); newChat(p.id); };
       const more = el('button', 'mini', '⋯'); more.onclick = (e) => { e.stopPropagation(); menu(e.clientX, e.clientY, [
         { label: 'Open folder', fn: () => api('/api/project/open', { id: p.id }) }, { label: 'Open in VS Code', fn: () => api('/api/project/open', { id: p.id, target: 'vscode' }) },
-        { label: 'Remove from list', danger: true, fn: async () => { if (confirm('Remove "' + p.name + '" and its chats from VEXA Forge? Your files are not touched.')) { await api('/api/project/remove', { id: p.id }); if (curChat() && curChat().projectId === p.id) openChat(null); poll(); } } }]); };
+        { label: 'Remove from list', danger: true, fn: async () => { if (await ask('Remove "' + p.name + '"?\n\nIts chats are removed from VEXA Forge. Your files are not touched.', 'Remove', true)) { await api('/api/project/remove', { id: p.id }); if (curChat() && curChat().projectId === p.id) openChat(null); poll(); } } }]); };
       h.appendChild(add); h.appendChild(more);
       h.onclick = () => { S.collapsed[p.id] = !S.collapsed[p.id]; S.projectId = p.id; S.sig.side = ''; renderSide(); if (!S.chatId) renderAll(); };
       box.appendChild(h);
@@ -249,7 +270,7 @@ function renderSide() {
         const mb = el('button', 'mini', '⋯'); mb.onclick = (e) => { e.stopPropagation(); menu(e.clientX, e.clientY, [
           { label: 'Rename', fn: async () => { const t = prompt('Chat name', c.title); if (t) { await api('/api/chat/rename', { id: c.id, title: t }); poll(); } } },
           { label: 'Export as Markdown', fn: () => window.open('/api/chat/export?chat=' + c.id, '_blank') },
-          { label: 'Delete chat', danger: true, fn: async () => { if (confirm('Delete this chat and its history?')) { await api('/api/chat/delete', { id: c.id }); if (S.chatId === c.id) openChat(null); poll(); } } }]); };
+          { label: 'Delete chat', danger: true, fn: async () => { if (await ask('Delete this chat?\n\nIts history is removed. Your project files are not touched.', 'Delete', true)) { await api('/api/chat/delete', { id: c.id }); if (S.chatId === c.id) openChat(null); poll(); } } }]); };
         row.appendChild(mb); row.onclick = () => openChat(c.id); box.appendChild(row);
       }
       tree.appendChild(box);
@@ -258,8 +279,10 @@ function renderSide() {
   const o = st.ollama, g = $('gpu');
   const state = !o.up ? 'off' : o.models.length ? 'on' : 'idle';
   const name = !o.up ? 'Ollama is not running' : o.models.length ? o.models.map((m) => m.name.replace(/:latest$/, '')).join(', ') : 'Ready';
+  const canLoad = o.up && !o.models.length && st.settings.defaultModel.startsWith('ollama/');
   const sub = !o.up ? 'Start it to run models' : o.models.length ? o.models.map((m) => gb(m.size) + (m.vram < m.size * 0.97 ? ' · part on CPU' : ' · on GPU')).join(', ') : 'No model loaded';
-  if (g.dataset.sig !== state + name + sub) { g.dataset.sig = state + name + sub; g.className = 'gpu mstat ' + state; g.textContent = ''; const box = el('div'); box.appendChild(el('b', '', name)); box.appendChild(el('small', '', sub)); g.appendChild(el('i')); g.appendChild(box); g.title = name; }
+  g.dataset.canload = canLoad ? '1' : '';
+  if (g.dataset.sig !== state + name + sub + canLoad) { g.dataset.sig = state + name + sub + canLoad; g.className = 'gpu mstat ' + state; g.textContent = ''; const box = el('div'); box.appendChild(el('b', '', name)); box.appendChild(el('small', '', sub)); g.appendChild(el('i')); g.appendChild(box); if (canLoad) g.appendChild(el('span', 'loadbtn', 'Load')); g.title = canLoad ? 'Load ' + st.settings.defaultModel.replace(/^ollama\//, '') + ' into graphics memory now' : name; }
 }
 
 // ---------- top bar, notice, queue chips, composer ----------
@@ -294,7 +317,7 @@ function renderTop() {
     const sig = 'wait|' + c.id + '|' + st.active;
     if (n.dataset.sig !== sig) {
       n.dataset.sig = sig; n.textContent = 'Waiting for the GPU: "' + (other ? other.title : 'another chat') + '" is running. This chat starts by itself when that one ends. ';
-      const b = el('button', 'btn sec', 'Stop that one and run this now'); b.onclick = async () => { if (confirm('Stop "' + (other ? other.title : 'the other chat') + '"? This chat then starts.')) { await api('/api/chat/stop', { chatId: st.active }); poll(); } }; n.appendChild(b);
+      const b = el('button', 'btn sec', 'Stop that one and run this now'); b.onclick = async () => { if (await ask('Stop "' + (other ? other.title : 'the other chat') + '"?\n\nThis chat then starts.', 'Stop it')) { await api('/api/chat/stop', { chatId: st.active }); poll(); } }; n.appendChild(b);
     }
     n.classList.remove('hidden'); return;
   }
@@ -384,11 +407,11 @@ async function doSend(resume) {
   {
     const cm = modelInfo(sel.model); S.cloudOk = S.cloudOk || {}; const ck = (c ? c.id : 'new') + sel.model;
     if (!run && cm && cm.remote && !isLocalHost(cm.host) && !S.cloudOk[ck]) {
-      if (!confirm('This model runs in the cloud (' + cm.host + ').\n\nYour project files and the whole conversation are sent to that service. Free tiers also have rate limits.\n\nContinue?')) return;
+      if (!await ask('This model runs in the cloud (' + cm.host + ').\n\nYour project files and the whole conversation are sent to that service. Free tiers also have rate limits.\n\nContinue?')) return;
       S.cloudOk[ck] = true;
     }
   }
-  if (!run) { const mm = modelInfo(sel.model); const f = mm && mm.installed && S.hw ? modelFit(mm) : null; if (f && f.lvl === 'bad' && !confirm(mm.label + '\n\n' + f.text + '\n\nStart anyway?')) return; }
+  if (!run) { const mm = modelInfo(sel.model); const f = mm && mm.installed && S.hw ? modelFit(mm) : null; if (f && f.lvl === 'bad' && !await ask(mm.label + '\n\n' + f.text + '\n\nStart anyway?')) return; }
   const r = await api('/api/chat/send', { chatId: c.id, text, resume: !!resume, model: sel.model, mode: sel.mode, maxSessions: sel.maxSessions, pictures: attach.list.map((p) => p.data) });
   if (!r.ok) return toast(r.error || 'Could not send.', 'bad');
   $('input').value = ''; attach.list = []; drawAttach(); autosize(); S.stick = true; try { localStorage.removeItem(dk); localStorage.removeItem(draftKey()); } catch (e) { /* ignore */ }
@@ -407,6 +430,12 @@ if (lsGet('nopanel') || window.innerWidth < 1200) $('app').classList.add('nopane
 $('projPill').onchange = (e) => { S.projectId = e.target.value; };
 $('btnSide').onclick = () => { $('app').classList.toggle('noside'); lsSet('noside', $('app').classList.contains('noside') ? '1' : ''); };
 if (lsGet('noside')) $('app').classList.add('noside');
+$('gpu').onclick = async () => {
+  const g = $('gpu'); if (!g.dataset.canload || g.dataset.busy) return; g.dataset.busy = '1'; g.classList.add('loading');
+  const name = S.st.settings.defaultModel; toast('Loading ' + name.replace(/^ollama\//, '') + '…', '');
+  const r = await api('/api/ollama/load', { name }); toast(r.ok ? 'Model loaded and ready.' : r.error, r.ok ? 'ok' : 'bad');
+  g.dataset.busy = ''; g.classList.remove('loading'); await poll();
+};
 $('btnImprove').onclick = async () => {
   const b = $('btnImprove'), box = $('input'), text = box.value.trim();
   if (!text) return toast('Write your idea first, then press this.', '');
@@ -431,7 +460,7 @@ function grip(id, box, prop, key, def, max, fromRight) {
 grip('sideGrip', 'side', '--side-w', 'sideW', 232, 460, false);
 grip('panelGrip', 'panel', '--panel-w', 'panelW', 300, 640, true);
 $('btnFreeGpu').onclick = async () => {
-  if (!confirm('Free the GPU for gaming?\n\nThis stops any running job and unloads the model from GPU memory. Your work is kept: press Continue on the chat later to resume.')) return;
+  if (!(await ask('Free the GPU for gaming?\n\nThis stops any running job and unloads the model from GPU memory. Your work is kept: press Continue on the chat later to resume.', 'Free the GPU'))) return;
   const r = await api('/api/gpu/free', {}); toast(r.ok ? (r.stopped ? 'Stopped ' + r.stopped + ' run(s) and ' : '') + 'freed the GPU. Have fun.' : 'Could not free the GPU.', r.ok ? 'ok' : 'bad'); poll();
 };
 
@@ -673,13 +702,13 @@ function hwCard() {
   c.appendChild(el('b', '', 'Your PC: ')); c.appendChild(document.createTextNode(g + (hw.gpus.length ? ' GPU memory (' + hw.vramFreeGB.toFixed(1) + ' GB free right now)' : '') + ' · RAM ' + hw.ramGB.toFixed(0) + ' GB (' + hw.ramFreeGB.toFixed(0) + ' free)' + (hw.diskFreeGB != null ? ' · disk free for models ' + hw.diskFreeGB.toFixed(0) + ' GB' : '')));
   return c;
 }
-function confirmDownload(name, sizeBytes, ctx, facts) {
+async function confirmDownload(name, sizeBytes, ctx, facts) {
   if (S.hw && S.hw.diskFreeGB != null && sizeBytes && sizeBytes / 1e9 > S.hw.diskFreeGB - 5) { toast('Not enough disk space: needs about ' + (sizeBytes / 1e9).toFixed(0) + ' GB, ' + S.hw.diskFreeGB.toFixed(0) + ' GB free.', 'bad'); return false; }
-  if (sizeBytes) { const f = fitCheck(sizeBytes, ctx || 32768, facts); if (f.lvl === 'bad') return confirm(f.text + '\n\nDownload anyway?'); }
+  if (sizeBytes) { const f = fitCheck(sizeBytes, ctx || 32768, facts); if (f.lvl === 'bad') return await ask(f.text + '\n\nDownload anyway?'); }
   return true;
 }
 async function startPull(name, sizeBytes, ctx) {
-  if (!confirmDownload(name, sizeBytes, ctx)) return;
+  if (!(await confirmDownload(name, sizeBytes, ctx))) return;
   const r = await api('/api/ollama/pull', { name }); if (!r.ok) return toast(r.error, 'bad');
   toast('Downloading ' + name + '. You can close this window; it continues.', 'ok'); poll();
 }
@@ -689,6 +718,15 @@ function row(titleText, sub, f, buttons) {
   r.appendChild(i); if (f) r.appendChild(fitBadge(f)); for (const b of buttons || []) r.appendChild(b); return r;
 }
 const btn = (label, fn, cls) => { const b = el('button', cls || 'btn sec', label); b.onclick = fn; return b; };
+// press and hold to confirm (a fill grows while held and drains if let go early); keys work too
+function holdBtn(label, fn, tip, ms) {
+  ms = ms || 900; const b = el('button', 'btn sec hold'); b.appendChild(el('span', '', label)); b.title = tip || ''; b.style.setProperty('--hold', ms + 'ms'); let t = null;
+  const start = () => { if (t || b.disabled) return; b.classList.add('holding'); t = setTimeout(() => { t = null; b.classList.remove('holding'); fn.call(b); }, ms); };
+  const stop = () => { clearTimeout(t); t = null; b.classList.remove('holding'); };
+  b.onpointerdown = start; b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onblur = stop; b.onkeyup = stop;
+  b.onkeydown = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); start(); } };
+  return b;
+}
 
 function setupView(body) {
   const s = S.modalSub, ctxs = [16384, 24576, 32768, 49152, 65536, 98304, 131072].filter((c) => !s.facts || !s.facts.maxCtx || c <= s.facts.maxCtx);
@@ -741,10 +779,11 @@ async function renderModels(first) {
       }
       const loaded = S.st.ollama.models.find((x) => x.name === m.name || x.name === m.name + ':latest');
       const bs = [];
+      if (m.installed && !loaded) bs.push(btn('Load', async function () { this.disabled = true; this.textContent = 'Loading…'; const r = await api('/api/ollama/load', { name: m.name }); toast(r.ok ? m.name + ' is loaded and ready.' : r.error, r.ok ? 'ok' : 'bad'); await poll(); S.sig.modal = ''; renderModels(true); }));
       if (loaded) bs.push(btn('Unload', async () => { await api('/api/ollama/unload', { name: loaded.name }); S.sig.modal = ''; renderModels(true); }));
       if (S.st.settings.defaultModel !== m.id) bs.push(btn('Make default', async () => { await api('/api/settings', { settings: { defaultModel: m.id } }); await poll(); S.sig.modal = ''; renderModels(true); }));
       if (m.installed) bs.push(btn('Speed test', async function () { this.disabled = true; this.textContent = 'Testing…'; const r = await api('/api/ollama/bench', { name: m.name }); S.bench = S.bench || {}; S.bench[m.name] = r.ok ? 'Measured: ' + r.tps.toFixed(1) + ' tokens/second' + (r.gpuPct != null ? ', ' + r.gpuPct + '% on the GPU' : '') + ' (load time ' + r.loadSec.toFixed(1) + 's)' + (r.gpuPct != null && r.gpuPct < 95 ? '. Too big for your graphics cards: part of it runs on the slow CPU. Set it up again with a smaller memory window, or pick a smaller model.' : '') : r.error; S.sig.modal = ''; renderModels(true); }));
-      if (m.installed && !loaded && S.st.settings.defaultModel !== m.id) bs.push(btn('Delete', async () => { if (!confirm('Delete ' + m.name + ' from this PC? You would have to download it again.')) return; const r = await api('/api/ollama/delete', { name: m.name }); toast(r.ok ? 'Deleted.' : r.error, r.ok ? 'ok' : 'bad'); await refreshModels(); S.sig.modal = ''; renderModels(true); }, 'btn sec'));
+      if (m.installed && !loaded && S.st.settings.defaultModel !== m.id) bs.push(holdBtn('Hold to delete', async () => { const r = await api('/api/ollama/delete', { name: m.name }); toast(r.ok ? 'Deleted.' : r.error, r.ok ? 'ok' : 'bad'); await refreshModels(); S.sig.modal = ''; renderModels(true); }, 'Delete ' + m.name + ' from this PC. You would have to download it again.'));
       const sub = m.id + (m.size ? ' · ' + gb(m.size) : '') + (m.ctx ? ' · ' + Math.round(m.ctx / 1024) + 'k memory' : '') + (S.st.settings.defaultModel === m.id ? ' · default' : '') + (m.installed ? '' : ' · NOT installed in Ollama') + (loaded ? ' · loaded now (' + (loaded.vram >= loaded.size * 0.97 ? 'all on GPU' : 'part on CPU') + ')' : '');
       const rw = row(m.label, sub, m.installed ? modelFit(m) : null, bs);
       if (S.bench && S.bench[m.name]) rw.querySelector('.mi').appendChild(el('small', 'bench', S.bench[m.name]));
@@ -771,7 +810,7 @@ async function renderModels(first) {
     for (const pv of provs) {
       body.appendChild(row(pv.name, pv.baseURL + ' · key ' + (pv.hasKey ? 'saved' : 'none') + ' · ' + pv.models + ' model(s) added', null, [
         btn('Choose models', () => { S.apiSel = S.apiSel === pv.id ? null : pv.id; S.apiList = null; renderModels(true); }),
-        btn('Remove', async () => { if (!confirm('Remove ' + pv.name + ' and its models from VEXA Forge and Kilo?')) return; const r = await api('/api/providers/remove', { id: pv.id }); toast(r.ok ? 'Removed.' : r.error, r.ok ? 'ok' : 'bad'); S.apiSel = null; await refreshModels(); S.sig.modal = ''; renderModels(true); })]));
+        holdBtn('Hold to remove', async () => { const r = await api('/api/providers/remove', { id: pv.id }); toast(r.ok ? 'Removed.' : r.error, r.ok ? 'ok' : 'bad'); S.apiSel = null; await refreshModels(); S.sig.modal = ''; renderModels(true); }, 'Remove ' + pv.name + ' and its models from VEXA Forge and Kilo.')]));
       if (S.apiSel === pv.id) {
         const box = el('div', ''); box.style.margin = '4px 0 10px 22px'; body.appendChild(box);
         const cr = el('div', 'row'); const ci = el('input'); ci.type = 'number'; ci.value = S.apiCtx || 32768; ci.style.cssText = 'width:110px;' + inStyle; ci.onchange = () => { S.apiCtx = Number(ci.value) || 32768; };
