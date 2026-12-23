@@ -30,11 +30,19 @@ const db = {
   settings: { defaultModel: DEFAULT_MODEL, maxSessions: 0, autoCommit: true, theme: 'auto', notify: true, sound: true, kiloPath: '', autoResume: true, vramMinutes: 5, startWithWindows: false, liveStream: false },
   projects: [], chats: [], providers: []
 };
-try {
-  const j = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+function loadDb(file) {
+  const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   Object.assign(db, { projects: j.projects || [], chats: j.chats || [], providers: j.providers || [] });
   Object.assign(db.settings, j.settings || {});
-} catch (e) { /* first run */ }
+}
+// an unreadable data file must never look like a first run: the next save would wipe every chat. Keep it aside and use the last good copy.
+if (fs.existsSync(DB_FILE)) {
+  try { loadDb(DB_FILE); fs.copyFileSync(DB_FILE, DB_FILE + '.bak'); }
+  catch (e) {
+    console.log('data file unreadable, using the last good copy: ' + e.message);
+    try { fs.copyFileSync(DB_FILE, DB_FILE + '.damaged-' + Date.now()); loadDb(DB_FILE + '.bak'); } catch (x) { console.log('no usable copy: ' + x.message); }
+  }
+}
 // a restart kills running jobs: mark them so the user can resume
 for (const c of db.chats) if (c.status === 'running' || c.status === 'waiting') { c.status = 'stopped'; c.interrupted = true; }
 
@@ -117,6 +125,12 @@ function smiPath() {
   for (const p of ['nvidia-smi', 'C:\\Windows\\System32\\nvidia-smi.exe', 'C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe']) { if (p === 'nvidia-smi' || fs.existsSync(p)) return p; }
   return 'nvidia-smi';
 }
+// graphics memory Ollama keeps empty on each card (LLAMA_ARG_FIT_TARGET: one number for all, or one per card), added up
+function reserveGB(cards) {
+  const v = String(process.env.LLAMA_ARG_FIT_TARGET || '1024').split(',').map(Number);
+  let mb = 0; for (let i = 0; i < cards; i++) mb += (v.length === 1 ? v[0] : v[i]) || 0;
+  return mb * 1048576 / 1e9;
+}
 function hardware() {
   return new Promise((resolve) => {
     if (hwCache.val && Date.now() - hwCache.at < 2000) return resolve(hwCache.val);
@@ -124,7 +138,7 @@ function hardware() {
       const gpus = err ? [] : out.split(/\r?\n/).filter(Boolean).map((l) => { const [n, t, u, f, load, temp, watts] = l.split(',').map((s) => s.trim()), num = (v) => Number.isFinite(+v) ? +v : null; return { name: n, totalMB: +t, usedMB: +u, freeMB: +f, util: num(load), temp: num(temp), watts: num(watts) }; }).filter((g) => g.totalMB > 0);
       let disk = null;
       try { let d = OLLAMA_MODELS_DIR; while (!fs.existsSync(d) && path.dirname(d) !== d) d = path.dirname(d); const s = fs.statfsSync(d); disk = s.bavail * s.bsize / 1e9; } catch (e) { /* no statfs */ }
-      const val = { gpus, vramGB: gpus.reduce((a, g) => a + g.totalMB, 0) * 1048576 / 1e9, vramFreeGB: gpus.reduce((a, g) => a + g.freeMB, 0) * 1048576 / 1e9,
+      const val = { gpus, reserveGB: reserveGB(gpus.length), vramGB: gpus.reduce((a, g) => a + g.totalMB, 0) * 1048576 / 1e9, vramFreeGB: gpus.reduce((a, g) => a + g.freeMB, 0) * 1048576 / 1e9,
         ramGB: os.totalmem() / 1e9, ramFreeGB: os.freemem() / 1e9, diskFreeGB: disk, kvType: process.env.OLLAMA_KV_CACHE_TYPE || 'f16' };
       hwCache = { at: Date.now(), val }; resolve(val);
     });
@@ -185,6 +199,15 @@ async function loadModels(force) {
 
 // API keys are handed to Kilo through environment variables, never written into kilo.jsonc
 const keyEnvName = (id) => 'STUDIO_KEY_' + String(id).toUpperCase().replace(/[^A-Z0-9]/g, '_');
-function providerEnv() { const e = {}; for (const p of db.providers) if (p.apiKey) e[keyEnvName(p.id)] = p.apiKey; return e; }
-module.exports = { tooBig, keyEnvName, providerEnv, APP, DATA, DB_FILE, KILO_CONFIG, DEFAULT_MODEL, OLLAMA, db, save, flush, uid, getProject, getChat, ANSI, trim, readText, readEnv, updateEnv, git, isGit, findKilo,
+// Runs are unattended: a permission Kilo would ask about is refused and ends the session. So answer up front, for our own runs only
+// (kilo.jsonc and Kilo in VS Code are untouched). What the user already set for commands and outside folders is respected.
+function kiloPermission() {
+  const own = (readKiloConfig() || {}).permission || {};
+  const p = { read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny', '*.env.example': 'allow', '*local-ai.env': 'allow' } };
+  if (!own.bash) p.bash = { '*': 'allow', 'git push*': 'deny' };
+  for (const k of ['external_directory', 'doom_loop', 'recall', 'kilo_memory_recall', 'kilo_memory_save']) if (!own[k]) p[k] = 'deny';   // refused politely: the AI is told and carries on
+  return p;
+}
+function providerEnv() { const e = { KILO_PERMISSION: JSON.stringify(kiloPermission()) }; for (const p of db.providers) if (p.apiKey) e[keyEnvName(p.id)] = p.apiKey; return e; }
+module.exports = { kiloPermission, reserveGB, tooBig, keyEnvName, providerEnv, APP, DATA, DB_FILE, KILO_CONFIG, DEFAULT_MODEL, OLLAMA, db, save, flush, uid, getProject, getChat, ANSI, trim, readText, readEnv, updateEnv, git, isGit, findKilo,
   hardware, getFacts, getOllama, pollOllama, loadModels, readKiloConfig, stripJsonc, get modelCache() { return modelCache; } };

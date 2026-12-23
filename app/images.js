@@ -117,10 +117,11 @@ async function generate(b) {
 }
 
 // ComfyUI keeps models in RAM (10 GB and more); give it back after a quiet spell
+const free = () => fetch(URL_ + '/free', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unload_models: true, free_memory: true }), signal: AbortSignal.timeout(5000) }).catch(() => {});
 let freeTimer = null;
 function freeLater() {
   clearTimeout(freeTimer);
-  freeTimer = setTimeout(() => fetch(URL_ + '/free', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unload_models: true, free_memory: true }) }).catch(() => {}), 180000);
+  freeTimer = setTimeout(free, 180000);
   freeTimer.unref();
 }
 
@@ -140,4 +141,4 @@ function file(name) {
   try { return fs.readFileSync(path.join(OUT, name)); } catch (e) { return null; }
 }
 
-module.exports = { info, generate, status, file, NAME, imageFlow, videoFlow };
+module.exports = { free, info, generate, status, file, NAME, imageFlow, videoFlow };

@@ -14,7 +14,7 @@ jobs:
         with:
           node-version: 24
       - uses: dtolnay/rust-toolchain@stable
-      - run: node --test app/test/smoke.test.js
+      - run: node --test "app/test/*.test.js"
       - run: npm ci
         working-directory: tauri
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File prepare.ps1

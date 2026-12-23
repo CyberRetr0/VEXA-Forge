@@ -107,8 +107,9 @@ function addProject(p) {
   return { ok: true, project: proj, created };
 }
 
+const pulling = (n) => pulls[n] && !['done', 'error'].includes(pulls[n].status);
 async function pullModel(name) {
-  pulls[name] = { status: 'starting', pct: 0 };
+  pulls[name] = { status: 'starting', pct: 0 }; let last = '';
   try {
     const r = await fetch(C.OLLAMA + '/api/pull', { method: 'POST', body: JSON.stringify({ name, stream: true }), headers: { 'Content-Type': 'application/json' } });
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
@@ -117,25 +118,23 @@ async function pullModel(name) {
       buf += dec.decode(value, { stream: true }); let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const ln = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!ln) continue;
-        try { const j = JSON.parse(ln); if (j.error) throw new Error(j.error); pulls[name] = { status: j.status || '', pct: j.total ? Math.round((j.completed || 0) * 100 / j.total) : (pulls[name].pct || 0) }; } catch (e) { if (e.message && !/JSON/.test(e.message)) throw e; }
+        try { const j = JSON.parse(ln); if (j.error) throw new Error(j.error); last = j.status || last; pulls[name] = { status: j.status || '', pct: j.total ? Math.round((j.completed || 0) * 100 / j.total) : (pulls[name].pct || 0) }; } catch (e) { if (e.message && !/JSON/.test(e.message)) throw e; }
       }
     }
+    if (last !== 'success') throw new Error('The download stopped before it was complete. Start it again; it continues where it was.');
     pulls[name] = { status: 'done', pct: 100 };
   } catch (e) { pulls[name] = { status: 'error', pct: 0, error: String(e.message || e) }; }
 }
 
 async function registerModel(name, label, ctx) {
   if (!/^[\w.\-:\/]+$/.test(name)) return { ok: false, error: 'Invalid model name.' };
-  const text = readKiloText();
-  let cfg; try { cfg = JSON.parse(C.stripJsonc(text)); } catch (e) { return { ok: false, error: 'Could not read kilo.jsonc safely; add the model by hand.' }; }
   const sees = await canSee(name);
-  cfg.provider = cfg.provider || {}; const prov = cfg.provider.ollama = cfg.provider.ollama || {}; prov.models = prov.models || {};
-  if (prov.models[name]) return { ok: true, already: true };
   ctx = Math.max(4096, Math.min(1048576, Number(ctx) || 32768));
-  prov.models[name] = { name: String(label || name).slice(0, 100), reasoning: true, tool_call: true, limit: { context: ctx, output: Math.min(16384, Math.floor(ctx / 3)) } };
-  fs.copyFileSync(C.KILO_CONFIG, C.KILO_CONFIG + '.studio-backup-latest');
-  fs.writeFileSync(C.KILO_CONFIG, JSON.stringify(cfg, null, 2), 'utf8');
-  return { ok: true };
+  return kiloEdit((cfg) => {
+    cfg.provider = cfg.provider || {}; const prov = cfg.provider.ollama = cfg.provider.ollama || {}; prov.models = prov.models || {};
+    const m = prov.models[name] = prov.models[name] || { name: String(label || name).slice(0, 100), reasoning: true, tool_call: true, limit: { context: ctx, output: Math.min(16384, Math.floor(ctx / 3)) } };
+    if (sees) { m.attachment = true; m.modalities = { input: ['text', 'image'], output: ['text'] }; }   // without this Kilo drops pictures
+  });
 }
 
 // Edits kilo.jsonc safely: parse, change, keep a rolling backup next to it, write. Comments in the file are not kept.
@@ -374,7 +373,8 @@ async function route(req, res, url) {
     await new Promise((r) => setTimeout(r, 1500));
     await C.pollOllama();
     for (const x of C.getOllama().models) await fetch(C.OLLAMA + '/api/generate', { method: 'POST', body: JSON.stringify({ model: x.name, keep_alive: 0 }), headers: { 'Content-Type': 'application/json' } }).catch(() => {});
-    await C.pollOllama(); C.hwCacheClear && C.hwCacheClear();
+    await IMG.free();
+    await C.pollOllama();
     return { ok: true, stopped };
   });
   if (m === 'POST' && p === '/api/ollama/bench') return POST(async (b) => {
@@ -384,7 +384,17 @@ async function route(req, res, url) {
     const j = await r.json(); if (j.error) return { ok: false, error: C.tooBig(j.error) || String(j.error).slice(0, 200) };
     await C.pollOllama();
     const lm = C.getOllama().models.find((x) => x.name === name || x.name === name + ':latest');
-    return { ok: true, tps: j.eval_count && j.eval_duration ? j.eval_count / (j.eval_duration / 1e9) : 0, gpuPct: lm && lm.size ? Math.round(lm.vram * 100 / lm.size) : null, loadSec: (j.load_duration || 0) / 1e9 };
+    // Ollama can say 100% on GPU while a card is so full that Windows quietly moves part of the model to slow normal memory
+    const full = (await C.hardware()).gpus.some((g) => g.usedMB / g.totalMB > 0.96);
+    // reading pictures needs extra graphics memory: a window that is fine for text can still stall on the first picture
+    let picture = '';
+    if (await canSee(name)) {
+      const t0 = Date.now(), images = [fs.readFileSync(path.join(PUB, 'icon.png')).toString('base64')];
+      picture = await fetch(C.OLLAMA + '/api/chat', { method: 'POST', body: JSON.stringify({ model: name, stream: false, think: false, options: { num_predict: 20 }, messages: [{ role: 'user', content: 'What is this?', images }] }), signal: AbortSignal.timeout(30000) })
+        .then(async (x) => (await x.json()).error ? 'fail' : Date.now() - t0 > 12000 ? 'slow' : 'ok').catch(() => 'fail');
+      if (picture === 'fail') fetch(C.OLLAMA + '/api/generate', { method: 'POST', body: JSON.stringify({ model: name, keep_alive: 0 }) }).catch(() => {});
+    }
+    return { ok: true, full, picture, tps: j.eval_count && j.eval_duration ? j.eval_count / (j.eval_duration / 1e9) : 0, gpuPct: lm && lm.size ? Math.round(lm.vram * 100 / lm.size) : null, loadSec: (j.load_duration || 0) / 1e9 };
   });
   if (m === 'POST' && p === '/api/chat/sendnow') return POST((b) => E.sendNow(b.chatId, b.msgId));
   if (m === 'POST' && p === '/api/chat/unqueue') return POST((b) => E.removeQueued(b.chatId, b.msgId));
@@ -415,7 +425,7 @@ async function route(req, res, url) {
   });
   if (m === 'POST' && p === '/api/ollama/pull') return POST((b) => {
     if (!/^[\w.\-:\/]+$/.test(b.name || '')) return { ok: false, error: 'Invalid model name.' };
-    if (pulls[b.name] && !['done', 'error'].includes(pulls[b.name].status)) return { ok: false, error: 'Already downloading.' };
+    if (pulling(b.name)) return { ok: false, error: 'Already downloading.' };
     pullModel(b.name); return { ok: true };
   });
   if (m === 'POST' && p === '/api/models/register') return POST((b) => registerModel(String(b.name || ''), b.label, b.ctx));
@@ -485,7 +495,7 @@ server.listen(PORT, HOST, () => {
   if (db.settings.autoResume) setTimeout(() => { const n = E.resumeInterrupted(); if (n) console.log('Resuming ' + n + ' run(s) that were cut off.'); }, 4000);
 });
 
-// close by itself when the window is gone and nothing is running
-setInterval(() => { if (wantOpen && Date.now() - lastClientAt > 120000 && !E.isBusy()) { C.flush(); process.exit(0); } }, 15000);
+// close by itself when the window is gone and nothing is running or downloading
+setInterval(() => { if (wantOpen && Date.now() - lastClientAt > 120000 && !E.isBusy() && !Object.keys(pulls).some(pulling)) { C.flush(); process.exit(0); } }, 15000);
 function shutdown() { E.shutdownAll(); C.flush(); setTimeout(() => process.exit(0), 600); }
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);

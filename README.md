@@ -10,11 +10,12 @@ Point it at a project folder, say what you want in normal words, and walk away. 
 
 ## What it does
 
-- **Codes on its own.** Runs session after session with a memory kept in plain files, runs your tests after each one, and saves a git checkpoint you can undo.
+- **Codes on its own.** Runs session after session with a memory kept in plain files, runs your tests after each one, and saves a git checkpoint you can undo. Undo keeps a copy of what it removes.
+- **Improves your prompt.** The wand button turns a rough idea into a detailed task. You read and edit it before sending.
 - **Takes pictures in chat.** Paste, drop or attach screenshots (needs a model that can see).
 - **Studio.** Make pictures, change your own pictures, and make short videos.
 - **Live GPU dashboard.** Memory, load, temperature and power for every card.
-- **Models.** Download from Ollama or Hugging Face, with a check of what fits your GPU.
+- **Models.** Download from Ollama or Hugging Face, with a check of what fits your GPU, a speed test, and a clear message when a model is too big. Load one ahead of time, and choose how long it stays in graphics memory.
 - **Hand the work over.** One button packs what was asked, what is done and what comes next into `HANDOFF.md`; another copies the whole chat.
 - **Stays out of the way.** Queue messages while it works, get notified when it finishes, free the GPU for gaming with one click.
 
@@ -32,13 +33,13 @@ Point it at a project folder, say what you want in normal words, and walk away. 
 
 ## Start
 
-Installer: download `VEXA Forge_x64-setup.exe` from Releases and run it.
+Installer: download the `.exe` from [Releases](https://github.com/CyberRetr0/VEXA-Forge/releases/latest) and run it. It is not code-signed, so Windows may say "unknown publisher": press **More info**, then **Run anyway**.
 
 From source:
 
 ```bash
-git clone <this repo>
-cd vexa-forge
+git clone https://github.com/CyberRetr0/VEXA-Forge
+cd VEXA-Forge
 node app/server.js
 ```
 
@@ -61,7 +62,7 @@ The home screen tells you what is still missing. Then:
 
 - The server listens on `127.0.0.1` only and refuses requests from other websites.
 - With local models nothing leaves your PC. If you add a cloud provider, your project files and conversation go to that service, and the app asks first.
-- **The AI can edit files and run commands in the project you give it, without asking each time.** Use a git repository or keep a backup.
+- **The AI can edit files and run commands in the project you give it, without asking each time.** Use a git repository or keep a backup. By default it cannot read `.env` files, work outside the project folder with its file tools, or run `git push`. These are guard rails, not a sandbox: a command it runs can still reach the rest of your PC. Your own rules for commands and outside folders in `kilo.jsonc` come first.
 - Image models have no built-in content filter here. You are responsible for what you make, and for following each model's licence and your local law.
 
 ## Develop
@@ -69,7 +70,7 @@ The home screen tells you what is still missing. Then:
 No dependencies, no build step: plain Node.js, HTML, CSS and JavaScript.
 
 ```bash
-node --test app/test/
+node --test "app/test/*.test.js"
 ```
 
 Installer (needs Rust and Node): `cd tauri`, `npm install`, `powershell -File prepare.ps1`, `npx tauri build`.

@@ -17,23 +17,25 @@ const fmtDur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? s + 's
 
 // A styled question box in place of the plain browser pop-up. The first paragraph is the title, the rest explains.
 // A last paragraph like "Start anyway?" becomes the OK button. Escape or a click outside cancels; the safe button has focus when danger is true.
-function ask(message, ok, danger) {
+// With a value it also shows a text field, and OK resolves to what was typed.
+function ask(message, ok, danger, value) {
   return new Promise((resolve) => {
     const parts = String(message).split('\n\n'), title = parts.shift();
     if (!ok && parts.length && /^[A-Z][\w ]{1,24}\?$/.test(parts[parts.length - 1])) ok = parts.pop().replace('?', '');
     const bg = el('div', 'askbg'), box = el('div', 'ask'), keep = document.activeElement;
     box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true');
     box.appendChild(el('h3', '', title)); if (parts.length) box.appendChild(el('p', '', parts.join('\n\n')));
+    const inp = value === undefined ? null : el('input'); if (inp) { inp.type = 'text'; inp.value = value; inp.maxLength = 80; inp.setAttribute('aria-label', title); inp.onkeydown = (e) => { if (e.key === 'Enter') yes.click(); }; box.appendChild(inp); }
     const row = el('div', 'askrow'), no = el('button', 'btn sec', 'Cancel'), yes = el('button', 'btn' + (danger ? ' danger2' : ''), ok || 'OK');
     row.append(no, yes); box.appendChild(row); bg.appendChild(box); document.body.appendChild(bg);
     const done = (v) => { document.removeEventListener('keydown', key, true); bg.remove(); if (keep && keep.focus) keep.focus(); resolve(v); };
     const key = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); done(false); }
-      else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }   // only this box, not the window under it
+      else if (e.key === 'Tab') { e.preventDefault(); const f = inp ? [inp, no, yes] : [no, yes]; f[(f.indexOf(document.activeElement) + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus(); }
     };
     document.addEventListener('keydown', key, true);
-    yes.onclick = () => done(true); no.onclick = () => done(false); bg.onclick = (e) => { if (e.target === bg) done(false); };
-    (danger ? no : yes).focus();
+    yes.onclick = () => done(inp ? inp.value.trim() : true); no.onclick = () => done(false); bg.onclick = (e) => { if (e.target === bg) done(false); };
+    (inp || (danger ? no : yes)).focus(); if (inp) inp.select();
   });
 }
 function toast(text, kind) { const t = el('div', 'toast ' + (kind || ''), text); $('toasts').appendChild(t); setTimeout(() => t.remove(), kind === 'bad' ? 9000 : 5000); }
@@ -133,7 +135,7 @@ function addEvent(ev) {
       n.appendChild(el('div', 'dim', ev.sessions + ' session' + (ev.sessions === 1 ? '' : 's') + ' · ' + ev.stat));
       const r = el('div', 'row');
       const chg = el('button', 'btn sec', 'View changes'); chg.onclick = () => { if ($('app').classList.contains('nopanel')) $('btnPanel').click(); document.querySelector('#tabs button[data-tab=changes]').click(); }; r.appendChild(chg);
-      if (ev.canUndo) { const u = el('button', 'btn sec', '↶ Undo this run'); u.onclick = async () => { if (!(await ask('Put the project back as it was before this run?\n\nEverything the AI changed, including its checkpoint commits, is removed from the work branch.', 'Undo the run', true))) return; const x = await api('/api/chat/undo', { chatId: S.chatId }); toast(x.ok ? 'Undone. The project is back to how it was.' : x.error, x.ok ? 'ok' : 'bad'); u.disabled = x.ok; }; r.appendChild(u); }
+      if (ev.canUndo) { const u = el('button', 'btn sec', '↶ Undo this run'); u.onclick = async () => { if (!(await ask('Put the project back as it was before this run?\n\nEverything the AI changed is taken out of the project. A copy, with any edits you made since, stays on a git branch.', 'Undo the run', true))) return; const x = await api('/api/chat/undo', { chatId: S.chatId }); toast(x.ok ? 'Undone. The project is back to how it was.' : x.error, x.ok ? 'ok' : 'bad'); u.disabled = x.ok; }; r.appendChild(u); }
       n.appendChild(r); break;
     }
     default: return;
@@ -268,7 +270,7 @@ function renderSide() {
         row.appendChild(el('span', 'dot ' + c.status)); row.appendChild(el('span', 't', c.title));
         if (c.queue.length) row.appendChild(el('span', 'badge', String(c.queue.length)));
         const mb = el('button', 'mini', '⋯'); mb.onclick = (e) => { e.stopPropagation(); menu(e.clientX, e.clientY, [
-          { label: 'Rename', fn: async () => { const t = prompt('Chat name', c.title); if (t) { await api('/api/chat/rename', { id: c.id, title: t }); poll(); } } },
+          { label: 'Rename', fn: async () => { const t = await ask('Rename this chat', 'Rename', false, c.title); if (t) { await api('/api/chat/rename', { id: c.id, title: t }); poll(); } } },
           { label: 'Export as Markdown', fn: () => window.open('/api/chat/export?chat=' + c.id, '_blank') },
           { label: 'Delete chat', danger: true, fn: async () => { if (await ask('Delete this chat?\n\nIts history is removed. Your project files are not touched.', 'Delete', true)) { await api('/api/chat/delete', { id: c.id }); if (S.chatId === c.id) openChat(null); poll(); } } }]); };
         row.appendChild(mb); row.onclick = () => openChat(c.id); box.appendChild(row);
@@ -553,9 +555,7 @@ function parseProgress(t) {
 async function renderPanel(force) {
   const p = curProject(), body = $('panelBody'); if (!p || $('app').classList.contains('nopanel')) return;
   const key = S.tab + '|' + p.id;
-  const editable = ['queue', 'files', 'project'].includes(S.tab);
-  if (editable && S.panelKey === key && !force) return;
-  if (!editable && body.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
+  if (S.panelKey === key && !force) return;
   const token = S.panelKey = key;
   if (S.tab === 'progress') {
     const [t, info] = await Promise.all([api('/api/project/file?project=' + p.id + '&name=PROGRESS.md'), api('/api/project/info?project=' + p.id)]);
@@ -575,6 +575,8 @@ async function renderPanel(force) {
     row.appendChild(sv); row.appendChild(run); body.appendChild(row);
   } else if (S.tab === 'changes') {
     const info = await api('/api/project/info?project=' + p.id); if (S.panelKey !== token) return;
+    const sig = JSON.stringify([info.git, info.branch, info.changes, info.commits]);
+    if (force === 'refresh' && S.sig.changes === sig) return; S.sig.changes = sig;   // keep an opened diff on screen
     body.textContent = '';
     if (!info.git) { body.appendChild(el('div', 'pcard', 'This folder is not a git repository, so there is no change list or checkpoint history. Run "git init" in it to enable both.')); return; }
     body.appendChild(el('div', 'ptitle', 'Branch: ' + (info.branch || '?')));
@@ -585,7 +587,7 @@ async function renderPanel(force) {
     body.appendChild(dv);
     body.appendChild(el('div', 'ptitle', 'Recent commits and checkpoints'));
     for (const l of info.commits) body.appendChild(el('div', 'commit', l));
-    body.appendChild(el('div', 'dim', 'To undo a bad session, ask Claude Code or run: git reset --hard <commit> in the folder.'));
+    body.appendChild(el('div', 'dim', 'To undo a run, press "Undo this run" at the end of the chat. The undone work stays on a vexa-undone branch.'));
   } else if (S.tab === 'files') {
     const info = await api('/api/project/info?project=' + p.id); if (S.panelKey !== token) return;
     body.textContent = '';
@@ -659,12 +661,12 @@ async function renderModal(first) {
 async function refreshModels() { const r = await api('/api/models?refresh=1'); S.models = r.models || []; fillModels(); S.ctlFor = ''; }
 
 // ---------- GPU fit check ----------
-// Estimate only: weights + KV cache for the chosen memory window + ~0.8 GB overhead, compared with GPU memory (1 GB kept for Windows).
+// Estimate only: weights + KV cache for the chosen memory window + ~0.8 GB overhead, compared with GPU memory. Kept free: driver and desktop (~1.3 GB per card) plus the reserve Ollama is set to. Measured on a 16 + 12 GB pair.
 function fitCheck(sizeBytes, ctx, facts) {
   const hw = S.hw, sizeGB = sizeBytes / 1e9;
   const kvPer = (facts && facts.kvPerTok) || sizeGB * 8000;          // bytes per token; rough guess when the model is not installed yet
   const kvGB = kvPer * ctx / 1e9, need = sizeGB + kvGB + 0.8;
-  const vram = hw ? hw.vramGB : 0, usable = Math.max(0, vram - 1), ramFree = hw ? hw.ramFreeGB : 0;
+  const vram = hw ? hw.vramGB : 0, usable = Math.max(0, vram - (hw ? 1.3 * hw.gpus.length + hw.reserveGB : 0)), ramFree = hw ? hw.ramFreeGB : 0;
   const maxCtx = usable > sizeGB + 0.8 ? Math.floor((usable - sizeGB - 0.8) / (kvPer / 1e9) / 1024) * 1024 : 0;
   let lvl, text;
   if (!hw) { lvl = 'warn'; text = 'Checking your hardware…'; }
@@ -729,7 +731,7 @@ function holdBtn(label, fn, tip, ms) {
 }
 
 function setupView(body) {
-  const s = S.modalSub, ctxs = [16384, 24576, 32768, 49152, 65536, 98304, 131072].filter((c) => !s.facts || !s.facts.maxCtx || c <= s.facts.maxCtx);
+  const s = S.modalSub, ctxs = [16384, 24576, 32768, 49152, 65536, 81920, 98304, 114688, 131072, 163840, 196608, 262144].filter((c) => !s.facts || !s.facts.maxCtx || c <= s.facts.maxCtx);
   body.appendChild(btn('← Back', () => { S.modalSub = null; renderModels(true); }));
   body.appendChild(el('div', 'ptitle', 'Set up for Kilo: ' + s.name));
   body.appendChild(el('div', 'dim', 'Kilo needs a memory window (context). A bigger window holds more of the project but uses more GPU memory. VEXA Forge makes a copy of the model with this window and adds it to the model menu. The original is not changed.'));
@@ -782,7 +784,7 @@ async function renderModels(first) {
       if (m.installed && !loaded) bs.push(btn('Load', async function () { this.disabled = true; this.textContent = 'Loading…'; const r = await api('/api/ollama/load', { name: m.name }); toast(r.ok ? m.name + ' is loaded and ready.' : r.error, r.ok ? 'ok' : 'bad'); await poll(); S.sig.modal = ''; renderModels(true); }));
       if (loaded) bs.push(btn('Unload', async () => { await api('/api/ollama/unload', { name: loaded.name }); S.sig.modal = ''; renderModels(true); }));
       if (S.st.settings.defaultModel !== m.id) bs.push(btn('Make default', async () => { await api('/api/settings', { settings: { defaultModel: m.id } }); await poll(); S.sig.modal = ''; renderModels(true); }));
-      if (m.installed) bs.push(btn('Speed test', async function () { this.disabled = true; this.textContent = 'Testing…'; const r = await api('/api/ollama/bench', { name: m.name }); S.bench = S.bench || {}; S.bench[m.name] = r.ok ? 'Measured: ' + r.tps.toFixed(1) + ' tokens/second' + (r.gpuPct != null ? ', ' + r.gpuPct + '% on the GPU' : '') + ' (load time ' + r.loadSec.toFixed(1) + 's)' + (r.gpuPct != null && r.gpuPct < 95 ? '. Too big for your graphics cards: part of it runs on the slow CPU. Set it up again with a smaller memory window, or pick a smaller model.' : '') : r.error; S.sig.modal = ''; renderModels(true); }));
+      if (m.installed) bs.push(btn('Speed test', async function () { this.disabled = true; this.textContent = 'Testing…'; const r = await api('/api/ollama/bench', { name: m.name }); S.bench = S.bench || {}; S.bench[m.name] = r.ok ? 'Measured: ' + r.tps.toFixed(1) + ' tokens/second' + (r.gpuPct != null ? ', ' + r.gpuPct + '% on the GPU' : '') + ' (load time ' + r.loadSec.toFixed(1) + 's)' + (r.gpuPct != null && r.gpuPct < 95 ? '. Too big for your graphics cards: part of it runs on the slow CPU. Set it up again with a smaller memory window, or pick a smaller model.' : r.full ? '. A graphics card is completely full, which can make it many times slower. Close other programs (NVIDIA Overlay, browsers, games) or set it up again with a smaller memory window.' : '') + ({ ok: '. Reads pictures fine.', slow: '. Pictures are very slow: set it up again with a smaller memory window.', fail: '. Pictures do not work at this memory window (graphics memory is full): set it up again with a smaller one.' }[r.picture] || '') : r.error; S.sig.modal = ''; renderModels(true); }));
       if (m.installed && !loaded && S.st.settings.defaultModel !== m.id) bs.push(holdBtn('Hold to delete', async () => { const r = await api('/api/ollama/delete', { name: m.name }); toast(r.ok ? 'Deleted.' : r.error, r.ok ? 'ok' : 'bad'); await refreshModels(); S.sig.modal = ''; renderModels(true); }, 'Delete ' + m.name + ' from this PC. You would have to download it again.'));
       const sub = m.id + (m.size ? ' · ' + gb(m.size) : '') + (m.ctx ? ' · ' + Math.round(m.ctx / 1024) + 'k memory' : '') + (S.st.settings.defaultModel === m.id ? ' · default' : '') + (m.installed ? '' : ' · NOT installed in Ollama') + (loaded ? ' · loaded now (' + (loaded.vram >= loaded.size * 0.97 ? 'all on GPU' : 'part on CPU') + ')' : '');
       const rw = row(m.label, sub, m.installed ? modelFit(m) : null, bs);
@@ -908,7 +910,7 @@ async function poll() {
   polling = false;
 }
 setInterval(poll, 1500);
-setInterval(() => { if (S.st && ['progress', 'changes'].includes(S.tab)) renderPanel(true); }, 5000);
+setInterval(() => { if (S.st && ['progress', 'changes'].includes(S.tab)) renderPanel('refresh'); }, 5000);
 (async function init() {
   await poll();
   api('/api/models').then((r) => { S.models = r.models || []; fillModels(); S.ctlFor = ''; renderAll(); }).catch(() => { /* later */ });

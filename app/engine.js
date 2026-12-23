@@ -36,7 +36,7 @@ function emit(chat, ev) {
   ev.id = ++l.seq; ev.ts = Date.now();
   l.events.push(ev);
   if (l.events.length > 5000) l.events.splice(0, l.events.length - 5000);
-  try { fs.appendFileSync(chatFile(chat.id), JSON.stringify(ev) + '\n'); } catch (e) { /* disk problem: keep going */ }
+  if (getChat(chat.id)) try { fs.appendFileSync(chatFile(chat.id), JSON.stringify(ev) + '\n'); } catch (e) { /* disk problem: keep going */ }
   const L = live.get(chat.id); if (L) L.lastEventAt = ev.ts;
   const data = 'data: ' + JSON.stringify(ev) + '\n\n';
   for (const res of subs.get(chat.id) || []) res.write(data);
@@ -111,10 +111,15 @@ async function undoRun(chatId) {
   if (!proj || !lr || !lr.base) return { ok: false, error: 'There is no restore point for this chat.' };
   const br = (await C.git(proj.path, ['branch', '--show-current'])).out.trim();
   if (br !== lr.branch) return { ok: false, error: 'The project is on a different branch now (' + br + '). Switch back to ' + lr.branch + ' first.' };
+  // edits made after the run would be lost too, so everything is kept on a side branch first
+  const keep = 'vexa-undone/' + new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  await C.git(proj.path, ['add', '-A']);
+  if ((await C.git(proj.path, ['diff', '--cached', '--quiet'])).code !== 0) { const c = await gitCommit(proj.path, 'before undo'); if (!c.ok) return { ok: false, error: 'Could not save the current files first, so nothing was undone: ' + trim(c.err || c.out, 160) }; }
+  const b = await C.git(proj.path, ['branch', keep]); if (!b.ok) return { ok: false, error: trim(b.err, 200) };
   const r = await C.git(proj.path, ['reset', '--hard', lr.base]);
   if (!r.ok) return { ok: false, error: trim(r.err, 200) };
   chat.lastRun = null; save();
-  emit(chat, { t: 'script', text: 'Undone: the project is back to how it was before this run.', kind: 'ok' });
+  emit(chat, { t: 'script', text: 'Undone: the project is back to how it was before this run. What was there is kept on the git branch ' + keep + '.', kind: 'ok' });
   return { ok: true };
 }
 async function saveCheckpoint(chat, root, label, testState) {
@@ -358,6 +363,14 @@ async function runQueue(chat, proj, L) {
   while (true) {
     if (L.stopReq) return 'stopped';
     env = C.readEnv(root);
+    // a message sent in this mode becomes the next line of the list
+    const msgs = chat.queue.splice(0);
+    if (msgs.length) {
+      for (const m of msgs) emit(chat, { t: 'user', text: m.text });
+      chat.files = [...(chat.files || []), ...msgs.flatMap((m) => m.files || [])].slice(-4); save();
+      const cur = C.readText(queueFile) || '';
+      fs.writeFileSync(queueFile, cur.replace(/\s*$/, '\n') + msgs.map((m) => '- [ ] ' + m.text.replace(/\s+/g, ' ')).join('\n') + '\n', 'utf8');
+    }
     const lines = (C.readText(queueFile) || '').split(/\r?\n/);
     const open = lines.filter((l) => /^- \[ \]/.test(l));
     if (!open.length) { sys(chat, 'QUEUE DONE: nothing left unchecked.'); return 'done'; }
@@ -430,8 +443,8 @@ async function runChat(chat) {
   } catch (e) { /* summary is optional */ }
   emit(chat, { t: 'proc', state: 'ended', result, text: { done: 'Finished. Everything asked is done.', stopped: 'Stopped.', blocked: 'Stopped: needs your attention.', error: 'Stopped because of an error.' }[result] || 'Ended.' });
   live.delete(chat.id); active = null; save();
-  // messages that arrived right at the end start a new run
-  if (chat.queue.length && result !== 'stopped') { chat.status = 'waiting'; waiting.push(chat.id); }
+  // messages that arrived right at the end start a new run (not after an error: it would only fail again, forever)
+  if (chat.queue.length && (result === 'done' || result === 'blocked')) { chat.status = 'waiting'; waiting.push(chat.id); }
   pump();
   if (!isBusy() && chat.model.startsWith('ollama/')) holdVram(chat.model);
 }

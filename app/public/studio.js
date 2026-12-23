@@ -103,6 +103,7 @@ function drawStudio() {
   root.appendChild(card);
   const grid = el('div', 'gallery'); i.files.forEach((f) => media(f, false, grid)); root.appendChild(grid);
   go.onclick = async () => {
+    if (S.st && S.st.active && !(await ask('A chat is using the graphics cards\n\nMaking this now can run out of graphics memory, and both can fail.\n\nStart anyway?'))) return;
     studio.busy = go.disabled = true; card.classList.add('working'); const t0 = Date.now(); const label = go.textContent, shown = (s) => { go.textContent = 'Working… ' + s + ' s'; }; let made = false; go.classList.add('prog'); shown(0);
     const timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); note.textContent = 'Working… ' + s + ' s. The first one also loads the model.'; shown(s); }, 1000);
     try {

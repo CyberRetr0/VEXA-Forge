@@ -462,3 +462,4 @@ a.btn { text-decoration: none; display: inline-block; }
 .btn.danger2 { background: var(--red); color: #fff; } .btn.danger2:hover { background: var(--red); box-shadow: 0 0 22px -4px var(--red); }
 .loadbtn { margin-left: auto; flex: none; background: linear-gradient(135deg, var(--ember), var(--accent)); color: #1a0b00; font-weight: 700; font-size: 12px; padding: 4px 12px; border-radius: 8px; }
 .gpu.mstat.loading .loadbtn { opacity: .5; }
+.ask input { width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; }

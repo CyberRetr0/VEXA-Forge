@@ -60,3 +60,18 @@ test('a model too big for the GPUs gets a plain explanation', () => {
   assert.match(tooBig('CUDA error: out of memory'), /too big/);
   assert.strictEqual(tooBig('connection refused'), '');
 });
+
+test('the fit check matches what was measured on a 16 + 12 GB pair', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const { reserveGB } = require('../core'), old = process.env.LLAMA_ARG_FIT_TARGET;
+  const reserve = (v) => { if (v) process.env.LLAMA_ARG_FIT_TARGET = v; else delete process.env.LLAMA_ARG_FIT_TARGET; return reserveGB(2); };
+  const S = { hw: { gpus: [{}, {}], reserveGB: reserve(), vramGB: (16303 + 12282) * 1048576 / 1e9, ramFreeGB: 20 } };
+  const fit = new Function('S', src.match(/function fitCheck[\s\S]*?\r?\n}\r?\n/)[0] + 'return fitCheck')(S);
+  const lvl = (ctx) => fit(18.56e9, ctx, { kvPerTok: 52224 }).lvl;   // qwen3-coder 30b, q8_0 cache
+  assert.strictEqual(lvl(98304), 'ok');      // 73 tokens/s, 99% on the GPUs
+  assert.strictEqual(lvl(114688), 'warn');   // spilled: reads long prompts at about half the speed
+  S.hw.reserveGB = reserve('1536,256');
+  assert.strictEqual(lvl(114688), 'ok');     // 72 tokens/s with the smaller reserve
+  assert.strictEqual(lvl(131072), 'warn');
+  reserve(old);
+});

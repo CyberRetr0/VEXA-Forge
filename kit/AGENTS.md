@@ -12,7 +12,7 @@ These files are your memory, all in the project root: `AGENTS.md` (rules), `PROG
 ## 2. Onboarding (only when STATUS is NOT INITIALIZED; takes a few minutes, done once per project)
 1. `Get-ChildItem` the project root (top level only). Find the stack from marker files: `Cargo.toml`, `package.json`, `pyproject.toml`, `*.sln`, `go.mod`, `pom.xml`, `Makefile`.
 2. Find big files (anything over 60 KB of source/text): `Get-ChildItem -Recurse -File | Where-Object { $_.Length -gt 60KB -and $_.FullName -notmatch 'node_modules|target|dist|\.git|build|bin|obj|data' } | Select-Object -First 15 FullName,Length`. Never read those whole.
-3. Run `powershell -ExecutionPolicy Bypass -File make-codemap.ps1`. It writes the GENERATED part of `CODEMAP.md` (every file with its size and first comment line) and `BIGFILES-INDEX.md` (line number of every function in big files). Then write 3 to 6 lines by hand under "How it fits together" in `CODEMAP.md` (entry point, how parts talk, what must be registered when adding a feature). Never edit between the GENERATED markers.
+3. The GENERATED part of `CODEMAP.md` (every file with its size and first comment line) and `BIGFILES-INDEX.md` (line number of every function in big files) are already made for you before every session. Write 3 to 6 lines by hand under "How it fits together" in `CODEMAP.md` (entry point, how parts talk, what must be registered when adding a feature). Never edit between the GENERATED markers.
 4. Fill `COMMANDS.md`: the real build, test and run commands for this stack (read `package.json` scripts, `Cargo.toml`, README). Run the safest one (test or check) once to prove it works; write the exact working command.
 5. Write the project name and stack in the `Project:` line of `PROGRESS.md` only (do NOT edit `AGENTS.md`: the tool that runs you refuses edits to it and the session ends). If the project has real user data (a database, saves, a config folder), write in `DECISIONS.md` which folder or variable to use so tests and runs never touch the real data.
 6. Set `STATUS: READY` in `PROGRESS.md`. Then start the task.
@@ -49,7 +49,7 @@ If a box is false, the task is NOT done; say what is missing in `NOW`.
 - One small task at a time. Work through `NEXT` in order; do not stop after one step while steps remain and you are not blocked.
 
 ## 6. Never do this
-- Never read or print a whole big file. Find the function's line in `BIGFILES-INDEX.md` (`Select-String -Path BIGFILES-INDEX.md -Pattern 'name'`), then read about 80 lines of the real file from that line. If you added or moved functions, run `make-codemap.ps1` again.
+- Never read or print a whole big file. Find the function's line in `BIGFILES-INDEX.md` (`Select-String -Path BIGFILES-INDEX.md -Pattern 'name'`), then read about 80 lines of the real file from that line. Lines you moved this session are off until the next session.
 - Never run a command with long output without `| Select-Object -Last 30`.
 - You are in PowerShell: no `tail`, `head`, `grep`, `sed`, `&&`, `export`. See `COMMANDS.md`.
 - Never run the app or tests against real user data. Never delete or overwrite things you did not create.
